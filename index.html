@@ -623,6 +623,20 @@ body.mode-kiosk .slide.active { opacity:1; pointer-events:auto; }
 .nm-success h3 { font-size:18px; font-weight:700; color:#128A3E; }
 .nm-success p { font-size:17px; color:var(--sub); line-height:1.8; }
 
+/* 承認済みの報告（記録タブ・全員に公開。報告者名は出さない） */
+.nm-approved { margin-top:14px; display:flex; flex-direction:column; gap:8px; min-height:0; }
+.nm-approved-title { margin:0; font-size:17px; font-weight:700; color:var(--text); }
+.nm-approved-list { display:flex; flex-direction:column; gap:10px; }
+.nm-approved-item {
+  background:#FFFFFF; border:1px solid rgba(0,0,0,.06);
+  border-left:3px solid var(--c-ok); border-radius:6px; padding:12px 16px;
+}
+.nm-approved-meta { display:flex; flex-wrap:wrap; align-items:center; gap:4px 8px; font-size:15px; color:var(--sub); }
+.nm-approved-desc { margin-top:6px; font-size:17px; line-height:1.7; }
+.nm-approved-comment { margin-top:4px; font-size:16px; color:var(--sub); }
+.nm-approved-note { margin:0; font-size:13px; color:var(--sub); }
+body.mode-kiosk .nm-approved { flex:0 1 auto; max-height:30vh; }
+body.mode-kiosk .nm-approved-list { overflow-y:auto; }
 /* 報告一覧（管理画面用） */
 .report-list { display:flex; flex-direction:column; gap:12px; }
 .report-card {
@@ -3105,17 +3119,21 @@ h2[tabindex="-1"]:focus{ outline:none; }
             <div class="sl-label">Near-Miss Analytics — Live from Reports</div>
             <h2 class="sl-h1">ヒヤリハット <span>分析</span></h2>
             <div class="nm-sync-bar" id="d-nm-sync-bar" style="margin-bottom:10px;flex-shrink:0">
+              <!-- 今年度（4月〜翌3月）の承認済みの報告だけを数える -->
               <div class="nm-sync-item">
-                <div class="nm-sync-val" id="d-nm-actual" style="color:var(--accent);font-size:22px">—</div>
-                <div class="nm-sync-lbl">システム報告件数</div>
+                <div class="nm-sync-val" id="d-nm-actual" style="color:var(--c-ok);font-size:22px">—</div>
+                <div class="nm-sync-lbl">承認済み<br><span id="d-nm-fy">今年度</span></div>
               </div>
               <div class="nm-sync-divider"></div>
               <div class="nm-sync-item">
-                <div class="nm-sync-val" id="d-nm-manual" style="color:var(--gold);font-size:22px">—</div>
-                <div class="nm-sync-lbl">手動入力 累計</div>
+                <div class="nm-sync-val" id="d-nm-month" style="color:var(--c-info);font-size:22px">—</div>
+                <div class="nm-sync-lbl">今月</div>
               </div>
               <div class="nm-sync-divider"></div>
-              <div id="d-nm-sync-status"></div>
+              <div class="nm-sync-item">
+                <div class="nm-sync-val" id="d-nm-good" style="color:var(--c-report);font-size:22px">—</div>
+                <div class="nm-sync-lbl">グッド</div>
+              </div>
             </div>
             <div class="nm-charts">
               <div class="nm-chart-card">
@@ -3139,6 +3157,11 @@ h2[tabindex="-1"]:focus{ outline:none; }
                   <div class="hbar-list" id="chart-dept" role="list" hidden></div>
                 </div>
               </div>
+            </div>
+            <div class="nm-approved">
+              <h3 class="nm-approved-title">承認済みの報告</h3>
+              <div class="nm-approved-list" id="nm-approved-list" role="list"></div>
+              <p class="nm-approved-note">報告者の名前は表示しません</p>
             </div>
           </section>
       
@@ -6144,9 +6167,8 @@ function renderDisplay() {
   renderHeat();
   renderBoards();
 
-  // Stats — sync with actual NM reports from localStorage
-  const nmReports = getNMReports();
-  const actualNMCount = nmReports.length;
+  // Stats — 手動集計と、承認済みのヒヤリ報告（記録タブに載っている件数）を比べる
+  const actualNMCount = approvedNMReports().length;
   const syncOk = actualNMCount === D.nearmiss;
   const target = D.noAccidentTarget || 1000;
   const pct = Math.min(Math.round(zeroDays()/target*100),100);
@@ -6176,8 +6198,8 @@ function renderDisplay() {
       <div class="stat-trend td">${D.nearmissdiff}</div>
       <div class="sync-indicator ${syncOk?'ok':'diff'}">
         ${syncOk
-          ? `✓ システム報告と一致（${actualNMCount}件）`
-          : `⚠ システム報告 ${actualNMCount}件 と差異あり`}
+          ? `✓ 承認済みの報告と一致（${actualNMCount}件）`
+          : `⚠ 承認済みの報告 ${actualNMCount}件 と差異あり`}
       </div>
     </div>
     <div class="monthly-bars">
@@ -9330,22 +9352,55 @@ document.getElementById('nm-modal').addEventListener('click',e=>{
 
 // ===================== NM ANALYSIS CHARTS =====================
 
-function renderNMAnalysis() {
-  const reports = getNMReports();
-  const actualCount = reports.length;
-  const manualCount = D.nearmiss || 0;
-  const syncOk = actualCount === manualCount;
+// 年度（4月始まり）の開始日 'YYYY-04-01' を返す（ヒヤリハット用の小さな関数）
+function nmFiscalYearStart(d = new Date()) {
+  const y = d.getMonth() >= 3 ? d.getFullYear() : d.getFullYear() - 1;
+  return y + '-04-01';
+}
+// 報告の日付（発生日時を優先し、無ければ受付日時を端末の日付にする）
+function _nmDateStr(r) {
+  if (r.dt) return String(r.dt).slice(0, 10);
+  if (r.submittedAt) { const d = new Date(r.submittedAt); if (!isNaN(d.getTime())) return localDateStr(d); }
+  return '';
+}
+// 記録タブの「承認済みの報告」一覧（報告者名は出さず、部門までにする）
+function _nmApprovedItemHtml(r) {
+  const meta = [
+    planEsc((r.dt || '—').replace('T', ' ')),
+    '📍 ' + planEsc(r.loc || '場所未記入'),
+    planEsc(r.type || '種類未選択'),
+    '🏢 ' + planEsc(r.dept || '部門未記入'),
+  ].join(' ／ ');
+  return '<div class="nm-approved-item" role="listitem">'
+    + '<div class="nm-approved-meta">' + meta + (r.good ? ' ' + chip('report', 'グッド') : '') + '</div>'
+    + '<div class="nm-approved-desc">' + planEsc(r.desc || '').replace(/\n/g, '<br>') + '</div>'
+    + (r.comment ? '<div class="nm-approved-comment">💡 対策：' + planEsc(r.comment) + '</div>' : '')
+    + _nmPhotoHtml(r)
+    + '</div>';
+}
 
-  // 整合性バー
-  document.getElementById('d-nm-actual').textContent = actualCount;
-  document.getElementById('d-nm-manual').textContent = manualCount;
-  document.getElementById('d-nm-sync-status').innerHTML =
-    '<div class="nm-sync-badge '+(syncOk?'sync-ok':'sync-diff')+'">'
-    +(syncOk?'✓ 件数一致':('⚠ 差異 '+Math.abs(actualCount-manualCount)+'件'))
-    +'</div>'
-    +'<div style="font-size:14px;color:var(--sub);margin-top:4px;text-align:center">'
-    +(syncOk?'一致しています':(actualCount>manualCount?'報告が多い':'入力が多い'))
-    +'</div>';
+function renderNMAnalysis() {
+  // 公開するのは承認済みの報告だけ
+  const reports = approvedNMReports();
+  const now = new Date();
+  const fyStart = nmFiscalYearStart(now);
+  const fyEnd = (Number(fyStart.slice(0, 4)) + 1) + '-04-01';
+  const ym = localDateStr(now).slice(0, 7);
+  const inFY = reports.filter(r => { const d = _nmDateStr(r); return d >= fyStart && d < fyEnd; });
+
+  // 今年度の件数（承認済み・今月・グッド）
+  const setText = (id, v) => { const el = document.getElementById(id); if (el) el.textContent = v; };
+  setText('d-nm-actual', inFY.length);
+  setText('d-nm-month', inFY.filter(r => _nmDateStr(r).startsWith(ym)).length);
+  setText('d-nm-good', inFY.filter(r => r.good).length);
+  setText('d-nm-fy', '今年度（' + fyStart.slice(0, 4) + '年4月〜）');
+
+  const listEl = document.getElementById('nm-approved-list');
+  if (listEl) {
+    listEl.innerHTML = reports.length
+      ? reports.map(_nmApprovedItemHtml).join('')
+      : '<div class="report-no">承認済みの報告はまだありません</div>';
+  }
 
   const showND = (listId, nodataId) => {
     document.getElementById(nodataId).hidden = false;
@@ -10875,7 +10930,7 @@ function recordStatus(id) {
     case 'slide-ra': { const n = count('slide-ra'); return n ? chip('danger', '期限切れ ' + n) : ''; }
     case 'slide-legal': { const n = count('slide-legal'); return n ? chip(count('slide-legal','danger') ? 'danger' : 'warn', '要確認 ' + n) : ''; }
     case 'slide-qual': { const n = count('slide-qual'); return n ? chip(count('slide-qual','danger') ? 'danger' : 'warn', '要確認 ' + n) : ''; }
-    case 'slide-nm-analysis': { const n = getNMReports().length; return '<span class="list-meta">' + n + ' ' + esc(ut('items')) + '</span>'; }
+    case 'slide-nm-analysis': { const n = approvedNMReports().length; return '<span class="list-meta">' + n + ' ' + esc(ut('items')) + '</span>'; }
     default: return '';
   }
 }

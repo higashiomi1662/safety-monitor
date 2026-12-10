@@ -65,6 +65,14 @@ describe('状態の基本関数', () => {
     app = load()
     expect(app.win.approvedNMReports().map((r) => r._fsId)).toEqual(['f1', 'f2', 'f7'])
   })
+
+  it('nmFiscalYearStart は 4 月始まりの年度の開始日を返す', () => {
+    app = load()
+    const { win } = app
+    expect(win.nmFiscalYearStart(new win.Date(2026, 11, 10))).toBe('2026-04-01')
+    expect(win.nmFiscalYearStart(new win.Date(2027, 2, 31))).toBe('2026-04-01')
+    expect(win.nmFiscalYearStart(new win.Date(2027, 3, 1))).toBe('2027-04-01')
+  })
 })
 
 describe('報告の送信', () => {
@@ -276,5 +284,79 @@ describe('削除', () => {
     const { win } = app
     win.clearReports()
     expect(win.getNMReports()).toEqual([])
+  })
+})
+
+describe('記録タブのヒヤリハットページ', () => {
+  it('今年度の承認済み・今月・グッドの件数を出し、グラフは承認済みだけで集計する', () => {
+    app = load()
+    const { win, doc } = app
+    win.renderNMAnalysis()
+    expect(doc.getElementById('d-nm-actual').textContent).toBe('2')
+    expect(doc.getElementById('d-nm-month').textContent).toBe('1')
+    expect(doc.getElementById('d-nm-good').textContent).toBe('1')
+    const locs = [...doc.querySelectorAll('#chart-loc .hbar-label')].map((e) => e.textContent).sort()
+    expect(locs).toEqual(['第一工場', '第三倉庫', '第二倉庫'])
+  })
+
+  it('承認済みの報告を新しい順に一覧し、グッドの chip を付ける。報告者名は出さない', () => {
+    app = load()
+    const { win, doc } = app
+    win.renderNMAnalysis()
+    const items = [...doc.querySelectorAll('#nm-approved-list .nm-approved-item')]
+    expect(items.length).toBe(3)
+    expect(items[0].textContent).toContain('手を挟みそうになった')
+    expect(items[0].textContent).toContain('カバーを付ける')
+    expect(items[0].textContent).toContain('製造部')
+    expect(items[0].textContent).toContain('グッド')
+    expect(items[1].textContent).toContain('床が濡れていた')
+    expect(items[1].textContent).not.toContain('グッド')
+    expect(items[2].textContent).toContain('前年度の報告')
+    const slide = doc.getElementById('slide-nm-analysis').textContent
+    for (const name of ['山田 太郎', '佐藤 花子', '鈴木 一郎', '前年度 さん']) expect(slide).not.toContain(name)
+    expect(slide).not.toContain('承認待ちの報告')
+    expect(slide).not.toContain('差し戻した報告')
+    expect(slide).toContain('報告者の名前は表示しません')
+  })
+
+  it('一覧の文字はエスケープする', () => {
+    const reports = [{ _fsId: 'x', submittedAt: '2026-12-01T00:00:00Z', dt: '2026-12-01T09:00', loc: '<img src=x onerror=alert(1)>', type: '<b>t</b>', dept: '"d"', desc: '<script>bad()</script>', comment: '<i>c</i>', status: 'approved', photos: [] }]
+    app = load({ reports })
+    const { win, doc } = app
+    win.renderNMAnalysis()
+    const box = doc.getElementById('nm-approved-list')
+    expect(box.querySelector('img[src="x"]')).toBe(null)
+    expect(box.querySelector('script')).toBe(null)
+    expect(box.querySelector('b')).toBe(null)
+    expect(box.querySelector('i')).toBe(null)
+    expect(box.textContent).toContain('<img src=x onerror=alert(1)>')
+  })
+
+  it('承認済みが無いときは一覧に「まだありません」を出す', () => {
+    app = load({ reports: fixture().filter((r) => r.status !== 'approved') })
+    const { win, doc } = app
+    win.renderNMAnalysis()
+    expect(doc.querySelectorAll('#nm-approved-list .nm-approved-item').length).toBe(0)
+    expect(doc.getElementById('nm-approved-list').textContent).toContain('まだありません')
+    expect(doc.getElementById('d-nm-actual').textContent).toBe('0')
+  })
+})
+
+describe('件数をそろえる箇所', () => {
+  it('記録タブハブの件数は承認済みの件数', () => {
+    app = load()
+    expect(app.win.recordStatus('slide-nm-analysis')).toContain('3')
+    expect(app.win.recordStatus('slide-nm-analysis')).not.toContain('7')
+  })
+
+  it('無災害記録スライドの比較は承認済みの件数で行う', () => {
+    app = load()
+    const { win, doc } = app
+    win.D.nearmiss = 3
+    win.renderDisplay()
+    const ind = doc.querySelector('#d-stats .sync-indicator')
+    expect(ind.classList.contains('ok')).toBe(true)
+    expect(ind.textContent).toContain('承認済み')
+    expect(ind.textContent).toContain('3')
   })
 })
