@@ -96,11 +96,13 @@ v179 で変わった画面（ヒヤリハット承認・設備点検の直接入
 - 1ファイル20MBまで。オフラインのときは登録できない。
 - v178 以前に登録した資料は PDF 本体が残っていないため「ファイル未保存・再登録してください」と表示する。
 
-## Firebase のルール（リポジトリ外・コンソールで設定）
+## Firebase のルール
 
-v179 を公開する前に、Firebase コンソールで次を許可しておくこと。
+ルールはリポジトリの `firestore.rules` と `storage.rules` で管理し、`firebase deploy --only firestore:rules,storage` で公開する（プロジェクトは `.firebaserc` の `higashiomi-safety`）。コンソールで直接書き換えると、次に公開したときに上書きされるので注意する。v179 に合わせて 2026-12-10 に公開済み。
 
-- Firestore `nmReports`: 既存の読み取り・追加・削除に加えて **update**
-- Storage `otherDocs/`: PDF（`application/pdf`）の書き込み・読み取り・削除。サイズ上限は 20MB にそろえる
+- Firestore `safety/` と `mcCheck/`: 誰でも読み書きできる
+- Firestore `nmReports`: 読み取り・追加・削除は誰でもできる。更新は `status`・`reviewedAt`・`good`・`goodAt` の4項目だけ（承認・差し戻し・グッド）で、報告の本文は書き換えられない
+- Storage `nmPhotos/`: 10MB未満の画像だけ保存できる。読み取り・削除は誰でもできる
+- Storage `otherDocs/`: 20MBまでの PDF（`application/pdf`）だけ保存できる。読み取り・削除は誰でもできる
 
 Auth を使っていないため、承認状態や資料は開発者ツールから書き換えられる。管理画面の PIN と同じく、誤操作防止の仕組みであり、セキュリティ対策ではない。

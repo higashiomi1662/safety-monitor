@@ -18,6 +18,6 @@
 全ステップ完了。テスト 239 件パス。コードレビューの指摘（通信まわり・URL検証など）を修正済み
 
 ## 問題・ブロッカー
-- 公開前に Firebase コンソールでルールを設定する必要がある（nmReports の update、Storage の otherDocs/）
+- ~~公開前に Firebase コンソールでルールを設定する必要がある（nmReports の update、Storage の otherDocs/）~~ → 2026-12-10 に `firestore.rules`・`storage.rules` として公開済み
 - 新しい文言（ヒヤリハットの記録ページ・受信箱）はベトナム語に未対応
 - Auth が無いため、未承認の報告や報告者名も全端末に配られる（画面上で隠しているだけ）
