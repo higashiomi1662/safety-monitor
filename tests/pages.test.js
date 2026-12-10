@@ -372,7 +372,7 @@ describe('設備点検の状況ページ', () => {
     expect(cards[0].querySelector('.ic-action')).toBeNull()
     const btn = cards[2].querySelector('.ic-action')
     expect(btn.textContent).toBe('点検する')
-    expect(btn.getAttribute('onclick')).toBe("openInspSelect('daily')")
+    expect(btn.getAttribute('onclick')).toBe("openInspFor(2,'daily')")
     // 危険の意味で青（--accent）や黄（--gold）を使わない
     expect(doc.getElementById('d-insp').innerHTML).not.toMatch(/var\(--accent\)|var\(--gold\)|#128A3E/)
   })
@@ -395,7 +395,7 @@ describe('始業前点検ページ', () => {
     const items = [...doc.querySelectorAll('#d-daily-list .daily-item')]
     expect(items.map(chipOf)).toEqual(['tone-ok:実施済', 'tone-danger:異常あり', 'tone-neutral:未実施'])
     expect(items[2].querySelector('.daily-item-meta').textContent).toBe('最終点検 10月15日')
-    expect(items[2].querySelector('.ic-action').getAttribute('onclick')).toBe("openInspSelect('daily')")
+    expect(items[2].querySelector('.ic-action').getAttribute('onclick')).toBe("openInspFor(2,'daily')")
     expect(items[0].querySelector('.ic-action')).toBeNull()
     expect(doc.getElementById('d-daily-abn').style.color).toBe('var(--c-danger)')
     expect(doc.getElementById('d-daily-done').style.color).toBe('var(--c-ok)')
@@ -415,7 +415,7 @@ describe('月次点検ページ', () => {
     const cards = [...doc.querySelectorAll('#d-monthly-insp .mi-card')]
     expect(cards.map(chipOf)).toEqual(['tone-ok:実施済', 'tone-danger:異常あり', 'tone-neutral:未実施'])
     expect(cards[0].querySelector('.mi-meta').textContent).toBe('最終点検 10月5日・山田 太郎（製造部）')
-    expect(cards[2].querySelector('.ic-action').getAttribute('onclick')).toBe("openInspSelect('monthly')")
+    expect(cards[2].querySelector('.ic-action').getAttribute('onclick')).toBe("openInspFor(2,'monthly')")
     expect(cards[0].querySelector('.ic-action')).toBeNull()
     expect(win.renderMonthlyInsp.toString()).not.toMatch(/#128A3E|#B45309|#0B63CE/)
     expect(doc.getElementById('d-monthly-insp').innerHTML).not.toMatch(SMALL_FONT)

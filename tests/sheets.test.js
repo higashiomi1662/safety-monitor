@@ -281,6 +281,139 @@ describe('設備点検シート', () => {
   })
 })
 
+describe('設備カードから点検入力を直接開く', () => {
+  const DIRECT_NOW = '2026-10-16T09:00:00+09:00'
+  // 月次点検項目の無い設備（index 1）を間に挟む
+  const equipments = () => [
+    { name: 'クレーン①', icon: '🏗', prev: '2026/10/01', status: 'ok', dailyCheckpoints: ['a'], monthlyCheckpoints: ['m1'],
+      lastInspectedDate: '2026-10-16', lastInspType: 'daily', lastDailyCpState: ['ok'] },
+    { name: '台車<b>', icon: '🛒', prev: '2026/10/01', status: 'ok', dailyCheckpoints: ['a'], monthlyCheckpoints: [] },
+    { name: 'プレス機', icon: '⚙', prev: '2026/10/01', status: 'ok', dailyCheckpoints: ['a'], monthlyCheckpoints: ['m1', 'm2'] },
+  ]
+  const setup = () => {
+    app = loadApp({ now: DIRECT_NOW })
+    app.win.D.inspections = equipments()
+    app.win.D.legalInsp = []
+    return app
+  }
+
+  it('直接開くと選択リストが非表示・入力欄が表示で、指定したタブが選ばれている', () => {
+    const { win, doc } = setup()
+    win.openInspFor(2, 'monthly')
+    expect(isOpen(doc, 'insp-modal')).toBe(true)
+    expect(doc.getElementById('insp-select-section').style.display).toBe('none')
+    expect(doc.getElementById('insp-detail-section').style.display).toBe('')
+    expect(doc.getElementById('insp-detail-title').textContent).toContain('プレス機')
+    expect(doc.getElementById('insp-tab-monthly').getAttribute('aria-selected')).toBe('true')
+    expect(doc.getElementById('insp-tab-daily').getAttribute('aria-selected')).toBe('false')
+    expect(win.eval('inspDefaultTab')).toBe('monthly')
+  })
+
+  it('aria-labelledby とフォーカスは詳細の見出し', () => {
+    const { win, doc } = setup()
+    win.openInspFor(0, 'daily')
+    expect(doc.getElementById('insp-modal').getAttribute('aria-labelledby')).toBe('insp-detail-title')
+    expect(doc.activeElement.id).toBe('insp-detail-title')
+    expect(doc.getElementById('insp-tab-daily').getAttribute('aria-selected')).toBe('true')
+  })
+
+  it('ヘッダーの戻るボタンは隠れ、下のボタンは「キャンセル」で閉じる', () => {
+    const { win, doc } = setup()
+    win.openInspFor(0, 'daily')
+    expect(doc.querySelector('#insp-detail-section .sheet-back').hidden).toBe(true)
+    const cancel = doc.getElementById('insp-detail-cancel')
+    expect(cancel.textContent).toBe('キャンセル')
+    cancel.click()
+    expect(isOpen(doc, 'insp-modal')).toBe(false)
+  })
+
+  it('キャンセルで閉じると、押したカードのボタンにフォーカスが戻る', () => {
+    const { win, doc } = setup()
+    win.renderDisplay()
+    const opener = doc.querySelectorAll('#d-insp .ic .ic-open')[2]
+    opener.focus()
+    opener.click()
+    expect(isOpen(doc, 'insp-modal')).toBe(true)
+    expect(doc.getElementById('insp-detail-title').textContent).toContain('プレス機')
+    doc.getElementById('insp-detail-cancel').click()
+    expect(doc.activeElement).toBe(opener)
+  })
+
+  it('直接開いた後に一覧から開くと、ボタンが元に戻る', () => {
+    const { win, doc } = setup()
+    win.openInspFor(0, 'daily')
+    win.closeInspModal()
+    win.openInspSelect('daily')
+    win.openInspDetail(0)
+    expect(win.eval('inspDirect')).toBe(false)
+    expect(doc.querySelector('#insp-detail-section .sheet-back').hidden).toBe(false)
+    const btn = doc.getElementById('insp-detail-cancel')
+    expect(btn.textContent).toBe('← 戻る')
+    btn.click()
+    expect(isOpen(doc, 'insp-modal')).toBe(true)
+    expect(doc.getElementById('insp-select-section').style.display).toBe('')
+  })
+
+  it('一覧 → 月次 → 戻る で、月次のまま', () => {
+    const { win } = setup()
+    win.openInspSelect('monthly')
+    win.openInspDetail(2)
+    win.backToInspSelect()
+    expect(win.eval('inspDefaultTab')).toBe('monthly')
+  })
+
+  it('月次点検のカードは、月次点検項目の無い設備を挟んでも元の位置で開く', () => {
+    const { win, doc } = setup()
+    win.renderMonthlyInsp()
+    const cards = [...doc.querySelectorAll('#d-monthly-insp .mi-card')]
+    expect(cards.length).toBe(2)
+    expect(cards[1].querySelector('.ic-open').getAttribute('onclick')).toBe("openInspFor(2,'monthly')")
+    expect(cards[1].querySelector('.ic-action').getAttribute('onclick')).toBe("openInspFor(2,'monthly')")
+  })
+
+  it('始業前点検の一覧と設備点検カードも元の位置で開く', () => {
+    const { win, doc } = setup()
+    win.renderDailyList()
+    const items = [...doc.querySelectorAll('#d-daily-list .daily-item')]
+    expect(items.map((el) => el.querySelector('.ic-open').getAttribute('onclick')))
+      .toEqual(["openInspFor(0,'daily')", "openInspFor(1,'daily')", "openInspFor(2,'daily')"])
+    win.renderDisplay()
+    const cards = [...doc.querySelectorAll('#d-insp .ic')]
+    expect(cards[2].querySelector('.ic-open').getAttribute('onclick')).toBe("openInspFor(2,'daily')")
+  })
+
+  it('.ic-open は設備名入りの aria-label を持ち、名前はエスケープされる', () => {
+    const { win, doc } = setup()
+    win.renderDisplay()
+    win.renderDailyList()
+    const btns = [
+      doc.querySelectorAll('#d-insp .ic')[1].querySelector('.ic-open'),
+      doc.querySelectorAll('#d-daily-list .daily-item')[1].querySelector('.ic-open'),
+    ]
+    for (const b of btns) {
+      expect(b.tagName).toBe('BUTTON')
+      expect(b.getAttribute('type')).toBe('button')
+      expect(b.classList.contains('app-only')).toBe(true)
+      expect(b.getAttribute('aria-label')).toBe('台車<b>の点検を入力')
+      expect(b.querySelector('b')).toBeNull()
+      expect(b.textContent).toContain('台車<b>')
+    }
+    // 掲示モード用に設備名のテキストも残す
+    const kiosk = doc.querySelectorAll('#d-insp .ic')[1].querySelector('.ic-name .kiosk-only')
+    expect(kiosk.textContent).toBe('台車<b>')
+    // 実施済でもカードは押せる（「点検する」は出ない）
+    const done = doc.querySelectorAll('#d-insp .ic')[0]
+    expect(done.querySelector('.ic-action')).toBeNull()
+    expect(done.querySelector('.ic-open')).not.toBeNull()
+  })
+
+  it('カード全体を押せる CSS（.ic-open::after）と「点検する」を上に出す指定がある', () => {
+    const html = readIndexHtml()
+    expect(html).toMatch(/\.ic-open::after\{[^}]*content:'';[^}]*position:absolute;[^}]*inset:0/)
+    expect(html).toMatch(/\.ic-action\{[^}]*position:relative;[^}]*z-index:1/)
+  })
+})
+
 describe('安全巡視シート', () => {
   it('各項目は 良好／指摘／対象外 の 3 ボタンで aria-pressed を持つ', () => {
     app = loadApp()

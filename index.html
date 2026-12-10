@@ -1912,6 +1912,16 @@ body.mode-app #slides .daily-item .ic-action{ grid-column:1 / -1; }
   border:0; border-radius:var(--r-md); background:var(--c-info); color:#fff;
   font:inherit; font-size:var(--fs-md); font-weight:700; cursor:pointer;
 }
+/* 設備名のボタンでカード全体を押せるようにする（「点検する」は上に出す） */
+body.mode-app .ic, body.mode-app .daily-item, body.mode-app .mi-card{ position:relative; }
+.ic-open{
+  display:inline; min-width:0; padding:0; border:0; background:none; color:inherit;
+  font:inherit; text-align:left; cursor:pointer;
+}
+.ic-open::after{content:'';position:absolute;inset:0}
+.ic-open:focus-visible{ outline:none; }
+.ic-open:focus-visible::after{ outline:3px solid var(--c-info); outline-offset:2px; }
+.ic-action{ position:relative; z-index:1; }
 .ic-action:hover{ background:#084A94; }
 /* 月初のお知らせ・進捗 */
 body.mode-app #slides #monthly-announce-banner{ border-radius:var(--r-lg); }
@@ -3685,7 +3695,7 @@ function doGet(e) {
       </div>
 
       <div class="sheet-foot">
-        <button type="button" class="sheet-btn sheet-cancel" onclick="backToInspSelect()">← 戻る</button>
+        <button type="button" class="sheet-btn sheet-cancel" id="insp-detail-cancel" onclick="backToInspSelect()">← 戻る</button>
         <button type="button" class="sheet-btn sheet-btn-primary" onclick="submitInsp()">✓ 点検結果を保存</button>
       </div>
     </div>
@@ -6178,7 +6188,7 @@ function renderDisplay() {
   D.inspections.forEach(p=>cnt[p.status]=(cnt[p.status]||0)+1);
   const sLabel={ok:T('ok'),warn:T('warn'),due:T('due')};
   document.getElementById('d-insp').innerHTML=
-    D.inspections.map(p=>{
+    D.inspections.map((p,i)=>{
       const cps = (p.checkpoints||[]).map(cp=>`<div class="ic-cp">・${cp}</div>`).join('');
       const hasAbnormal = p.status!=='ok';
       // 法令点検バッジ
@@ -6197,7 +6207,7 @@ function renderDisplay() {
       const hasLast = !!p.lastInspectedDate;
       const last = inspLastText(p.lastInspectedDate || p.prev, hasLast ? p.reporter : '', hasLast ? p.dept : '');
       return `<div class="ic ${hasAbnormal?'ic-abnormal':''} is-${st.tone}">
-        <div class="ic-top"><div class="ic-icon">${p.icon}</div><div class="ic-name">${p.name}</div><span class="ic-chip app-only">${chip(st.tone, st.label)}</span></div>
+        <div class="ic-top"><div class="ic-icon">${p.icon}</div><div class="ic-name">${inspNameOpen(p, i, 'daily')}</div><span class="ic-chip app-only">${chip(st.tone, st.label)}</span></div>
         <div class="ic-date kiosk-only">前回：${p.prev}</div>
         ${last ? `<div class="ic-last app-only">${planEsc(last)}</div>` : ''}
         ${lBadge}
@@ -6205,7 +6215,7 @@ function renderDisplay() {
         ${hasAbnormal && p.comment ? `<div class="ic-comment">💬 ${planEsc(p.comment)}</div>` : ''}
         ${hasAbnormal && p.photo ? `<div class="ic-photo-thumb"><img src="${p.photo}" alt="異常写真"></div>` : ''}
         <div class="badge ${p.status} kiosk-only">${sLabel[p.status]||p.status}</div>
-        ${st.needDaily ? inspActionBtn('daily') : ''}
+        ${st.needDaily ? inspActionBtn('daily', i) : ''}
       </div>`;
     }).join('')+
     `<div class="insp-sum">
@@ -7500,6 +7510,7 @@ function renderMonthlyInsp() {
   }
 
   grid.innerHTML = targets.map(p => {
+    const idx = D.inspections.indexOf(p); // 絞り込む前の位置
     const cps = p.monthlyCheckpoints || [];
     const doneThisMonth = p.lastMonthlyCpState && p.lastMonthlyCpState.length > 0
       && p.lastInspectedDate && p.lastInspectedDate.startsWith(thisYM)
@@ -7533,14 +7544,14 @@ function renderMonthlyInsp() {
 
     return `<div class="mi-card ${cardCls} is-${tone}">
       <div class="mi-card-head">
-        <div class="mi-name">${p.icon||'🔧'} ${p.name}</div>
+        <div class="mi-name">${p.icon||'🔧'} ${inspNameOpen(p, idx, 'monthly')}</div>
         <div class="mi-badge ${badgeCls} kiosk-only">${badgeTxt}</div>
         <span class="mi-chip app-only">${chip(tone, label)}</span>
       </div>
       <div class="mi-meta app-only">${planEsc(meta)}</div>
       <div class="mi-cp-list">${cpRows}</div>
       ${reporterTxt}
-      ${!doneThisMonth ? inspActionBtn('monthly') : ''}
+      ${!doneThisMonth ? inspActionBtn('monthly', idx) : ''}
     </div>`;
   }).join('');
 }
@@ -9259,8 +9270,21 @@ let inspS3State = ['','',''];
 
 // type: 'daily'（始業前）/ 'monthly'（月次）。設備を選んだときに最初に開くタブ
 let inspDefaultTab = 'daily';
+// 設備カードから直接開いたとき true（戻るボタンを隠し、下のボタンを「キャンセル」にする）
+let inspDirect = false;
+function setInspDirectUi(direct) {
+  inspDirect = !!direct;
+  const back = document.querySelector('#insp-detail-section .sheet-back');
+  if (back) back.hidden = inspDirect;
+  const btn = document.getElementById('insp-detail-cancel');
+  if (btn) {
+    btn.textContent = inspDirect ? 'キャンセル' : '← 戻る';
+    btn.setAttribute('onclick', inspDirect ? 'closeInspModal()' : 'backToInspSelect()');
+  }
+}
 function openInspSelect(type) {
   inspDefaultTab = type === 'monthly' ? 'monthly' : 'daily';
+  setInspDirectUi(false);
   document.getElementById('insp-select-section').style.display='';
   document.getElementById('insp-detail-section').style.display='none';
 
@@ -9277,6 +9301,16 @@ function openInspSelect(type) {
 
   document.getElementById('insp-modal').setAttribute('aria-labelledby', 'insp-sheet-title');
   openSheet('insp-modal');
+}
+
+// 設備カードから、その設備の点検入力を直接開く（type: 'daily' / 'monthly'）
+function openInspFor(idx, type) {
+  if (!(D.inspections || [])[idx]) return;
+  inspDefaultTab = type === 'monthly' ? 'monthly' : 'daily';
+  setInspDirectUi(true);
+  document.getElementById('insp-select-section').style.display = 'none';
+  openInspDetail(idx); // aria-labelledby は insp-detail-title になる
+  openSheet('insp-modal'); // 開いていなければ見出しへフォーカスし、押したボタンを戻り先にする
 }
 
 function openInspDetail(idx) {
@@ -9568,12 +9602,13 @@ function submitInsp() {
 
 function backToInspSelect() {
   document.getElementById('insp-detail-section').style.display='none';
-  openInspSelect();
+  openInspSelect(inspDefaultTab);
   focusSheet(document.getElementById('insp-modal')); // 開いたままなので見出しへフォーカスを移す
 }
 
 function closeInspModal() {
   closeSheet('insp-modal');
+  setInspDirectUi(false);
   // 内部状態をリセット
   const succ = document.getElementById('insp-success');
   if (succ) succ.classList.remove('show');
@@ -9673,9 +9708,16 @@ function inspLastText(date, reporter, dept) {
   if (!date) return '';
   return '最終点検 ' + fmtMonthDay(date) + (reporter ? '・' + reporter + (dept ? '（' + dept + '）' : '') : '');
 }
-// 未実施の設備に出す「点検する」ボタン（type: daily / monthly）
-function inspActionBtn(type) {
-  return '<button type="button" class="ic-action app-only" onclick="openInspSelect(\'' + type + '\')">点検する</button>';
+// 未実施の設備に出す「点検する」ボタン（type: daily / monthly、idx: D.inspections の位置）
+function inspActionBtn(type, idx) {
+  const fn = Number.isInteger(idx) && idx >= 0 ? 'openInspFor(' + idx + ',\'' + type + '\')' : 'openInspSelect(\'' + type + '\')';
+  return '<button type="button" class="ic-action app-only" onclick="' + fn + '">点検する</button>';
+}
+// 設備名：通常表示はカード全体を押せるボタン、掲示モードはテキスト
+function inspNameOpen(p, idx, type) {
+  const name = planEsc(p.name);
+  return '<span class="kiosk-only">' + name + '</span>' +
+    '<button type="button" class="ic-open app-only" aria-label="' + name + 'の点検を入力" onclick="openInspFor(' + idx + ',\'' + type + '\')">' + name + '</button>';
 }
 // 設備の状態ラベル：異常・期日超過は危険（赤）、今日の始業前点検の実施済／未実施
 function inspChip(p, today = localDateStr()) {
@@ -9702,11 +9744,12 @@ function renderDailyList() {
     const [tone, label] = !inspectedToday ? ['neutral', '未実施'] : isAbn ? ['danger', '異常あり'] : ['ok', '実施済'];
     const hasLast = !!p.lastInspectedDate;
     const last = inspLastText(p.lastInspectedDate || p.prev, hasLast ? p.reporter : '', hasLast ? p.dept : '');
+    const idx = D.inspections.indexOf(p); // 絞り込む前の位置
     return `<div class="daily-item ${cls} is-${tone}">
-      <div class="daily-item-main"><div class="daily-item-name">${p.icon} ${p.name}</div>${who}${last ? `<div class="daily-item-meta app-only">${planEsc(last)}</div>` : ''}</div>
+      <div class="daily-item-main"><div class="daily-item-name">${p.icon} ${inspNameOpen(p, idx, 'daily')}</div>${who}${last ? `<div class="daily-item-meta app-only">${planEsc(last)}</div>` : ''}</div>
       ${badge}
       <span class="daily-item-chip app-only">${chip(tone, label)}</span>
-      ${!inspectedToday ? inspActionBtn('daily') : ''}
+      ${!inspectedToday ? inspActionBtn('daily', idx) : ''}
     </div>`;
   }).join('');
   const rate = st.rate;
