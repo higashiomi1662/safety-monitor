@@ -27,6 +27,10 @@ PIN は誤操作を防ぐための簡易的なロックです。忘れた場合�
 
 > PIN は一度入力するとタブ（ブラウザ）を閉じるまで再入力不要です。時間が経っても自動ではロックされません。5回まちがえると30秒待ちになります。
 
+### Firebase のルール（v179〜）
+
+v179 から、ヒヤリハット報告の承認（Firestore `nmReports` の update）と、安全資料PDFの保存（Storage `otherDocs/`、20MBまで）を使います。公開する前に、Firebase コンソールでこれらを許可してください。詳しくは [docs/ui-spec.md](docs/ui-spec.md) の「Firebase のルール」を見てください。
+
 ## 開発
 
 ```bash
