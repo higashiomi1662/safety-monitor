@@ -1,0 +1,25 @@
+rules_version = '2';
+
+// 安全モニターの Firestore ルール
+// Auth を使っていないため、誰でも読み書きできる。管理画面の PIN と同じく誤操作防止の範囲。
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // アプリ全体のデータ（safety/main）
+    match /safety/{docId} {
+      allow read, write: if true;
+    }
+
+    // ヒヤリハット報告
+    match /nmReports/{docId} {
+      allow read, create, delete: if true;
+      // v179〜: 更新は承認・差し戻し・グッドの項目だけ（報告の本文は書き換えられない）
+      allow update: if request.resource.data.diff(resource.data).affectedKeys()
+        .hasOnly(['status', 'reviewedAt', 'good', 'goodAt']);
+    }
+
+    // 月次チェック
+    match /mcCheck/{docId} {
+      allow read, write: if true;
+    }
+  }
+}
