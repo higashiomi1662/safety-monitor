@@ -261,10 +261,11 @@ describe('年間安全衛生計画ページ', () => {
 
 // ===================== ヒヤリハット分析 =====================
 describe('ヒヤリハット分析ページ', () => {
+  // 記録タブに出るのは承認済みだけ（件数は今年度で数えるので、発生日時も今年度にする）
   const reports = [
-    { id: 'a', loc: '第一工場', type: '挟まれ', dept: '製造部' },
-    { id: 'b', loc: '第二倉庫', type: '転倒', dept: '製造部' },
-    { id: 'c', loc: '事務所', type: '挟まれ', dept: '品質管理室' },
+    { id: 'a', loc: '第一工場', type: '挟まれ', dept: '製造部', status: 'approved', dt: '2026-10-01T09:00' },
+    { id: 'b', loc: '第二倉庫', type: '転倒', dept: '製造部', status: 'approved', dt: '2026-10-02T09:00' },
+    { id: 'c', loc: '事務所', type: '挟まれ', dept: '品質管理室', status: 'approved', dt: '2026-10-03T09:00' },
   ]
   const bars = (doc, id) =>
     [...doc.querySelectorAll(`#${id} .hbar`)].map((b) => [
@@ -274,7 +275,7 @@ describe('ヒヤリハット分析ページ', () => {
     ])
 
   it('報告3件から HTML の横棒グラフを作る（棒の数と値が一致）', () => {
-    app = loadApp({ localStorage: { nm_reports: JSON.stringify(reports) } })
+    app = loadApp({ now: '2026-10-16T03:00:00Z', localStorage: { nm_reports: JSON.stringify(reports) } })
     const { win, doc } = app
     win.renderNMAnalysis()
     expect(doc.querySelectorAll('#slide-nm-analysis canvas').length).toBe(0)

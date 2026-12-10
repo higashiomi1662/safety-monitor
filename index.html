@@ -623,6 +623,20 @@ body.mode-kiosk .slide.active { opacity:1; pointer-events:auto; }
 .nm-success h3 { font-size:18px; font-weight:700; color:#128A3E; }
 .nm-success p { font-size:17px; color:var(--sub); line-height:1.8; }
 
+/* 承認済みの報告（記録タブ・全員に公開。報告者名は出さない） */
+.nm-approved { margin-top:14px; display:flex; flex-direction:column; gap:8px; min-height:0; }
+.nm-approved-title { margin:0; font-size:17px; font-weight:700; color:var(--text); }
+.nm-approved-list { display:flex; flex-direction:column; gap:10px; }
+.nm-approved-item {
+  background:#FFFFFF; border:1px solid rgba(0,0,0,.06);
+  border-left:3px solid var(--c-ok); border-radius:6px; padding:12px 16px;
+}
+.nm-approved-meta { display:flex; flex-wrap:wrap; align-items:center; gap:4px 8px; font-size:15px; color:var(--sub); }
+.nm-approved-desc { margin-top:6px; font-size:17px; line-height:1.7; }
+.nm-approved-comment { margin-top:4px; font-size:16px; color:var(--sub); }
+.nm-approved-note { margin:0; font-size:13px; color:var(--sub); }
+body.mode-kiosk .nm-approved { flex:0 1 auto; max-height:30vh; }
+body.mode-kiosk .nm-approved-list { overflow-y:auto; }
 /* 報告一覧（管理画面用） */
 .report-list { display:flex; flex-direction:column; gap:12px; }
 .report-card {
@@ -636,6 +650,24 @@ body.mode-kiosk .slide.active { opacity:1; pointer-events:auto; }
 .report-photos { display:flex; gap:8px; flex-wrap:wrap; margin-top:10px; }
 .report-photos img { width:70px; height:70px; object-fit:cover; border-radius:4px; border:1px solid rgba(0,0,0,.07); cursor:pointer; }
 .report-no { font-size:16px; color:var(--sub); text-align:center; padding:20px; }
+/* ヒヤリハット受信箱：承認・差し戻し・グッド */
+.chip.tone-report{ background:var(--c-report-bg); color:var(--c-report) !important; }
+.seg.nm-tabs{ grid-template-columns:repeat(3, minmax(0, 1fr)); }
+.nm-tab-count{ display:inline-block; min-width:2ch; margin-left:4px; font-variant-numeric:tabular-nums; }
+.nm-legacy-note{
+  display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:8px 12px;
+  margin-bottom:12px; padding:10px 14px; border-radius:6px;
+  background:var(--c-warn-bg); border:1px solid var(--c-warn-line); color:var(--c-warn-text); font-size:15px;
+}
+.report-card.nm-st-pending{ border-left-color:var(--c-warn); }
+.report-card.nm-st-approved{ border-left-color:var(--c-ok); }
+.report-card.nm-st-returned{ border-left-color:var(--c-neutral); }
+.nm-card-chips{ display:flex; flex-wrap:wrap; gap:6px; }
+.nm-card-comment{ margin-top:6px; font-size:16px; color:var(--sub); }
+.nm-card-actions{ display:flex; flex-wrap:wrap; gap:8px; margin-top:12px; }
+.adm-btn.nm-btn-approve{ background:var(--c-ok); border-color:var(--c-ok); color:#fff; }
+.adm-btn.nm-btn-approve:hover{ background:#0E5F2C; }
+.adm-btn.nm-btn-good[aria-pressed="true"]{ background:var(--c-report-bg); border-color:var(--c-report); color:var(--c-report); }
 
 /* ===================== AI ADVICE SLIDE ===================== */
 #slide-ai {
@@ -3167,17 +3199,21 @@ h2[tabindex="-1"]:focus{ outline:none; }
             <div class="sl-label">Near-Miss Analytics — Live from Reports</div>
             <h2 class="sl-h1">ヒヤリハット <span>分析</span></h2>
             <div class="nm-sync-bar" id="d-nm-sync-bar" style="margin-bottom:10px;flex-shrink:0">
+              <!-- 今年度（4月〜翌3月）の承認済みの報告だけを数える -->
               <div class="nm-sync-item">
-                <div class="nm-sync-val" id="d-nm-actual" style="color:var(--accent);font-size:22px">—</div>
-                <div class="nm-sync-lbl">システム報告件数</div>
+                <div class="nm-sync-val" id="d-nm-actual" style="color:var(--c-ok);font-size:22px">—</div>
+                <div class="nm-sync-lbl">承認済み<br><span id="d-nm-fy">今年度</span></div>
               </div>
               <div class="nm-sync-divider"></div>
               <div class="nm-sync-item">
-                <div class="nm-sync-val" id="d-nm-manual" style="color:var(--gold);font-size:22px">—</div>
-                <div class="nm-sync-lbl">手動入力 累計</div>
+                <div class="nm-sync-val" id="d-nm-month" style="color:var(--c-info);font-size:22px">—</div>
+                <div class="nm-sync-lbl">今月</div>
               </div>
               <div class="nm-sync-divider"></div>
-              <div id="d-nm-sync-status"></div>
+              <div class="nm-sync-item">
+                <div class="nm-sync-val" id="d-nm-good" style="color:var(--c-report);font-size:22px">—</div>
+                <div class="nm-sync-lbl">グッド</div>
+              </div>
             </div>
             <div class="nm-charts">
               <div class="nm-chart-card">
@@ -3201,6 +3237,11 @@ h2[tabindex="-1"]:focus{ outline:none; }
                   <div class="hbar-list" id="chart-dept" role="list" hidden></div>
                 </div>
               </div>
+            </div>
+            <div class="nm-approved">
+              <h3 class="nm-approved-title">承認済みの報告</h3>
+              <div class="nm-approved-list" id="nm-approved-list" role="list"></div>
+              <p class="nm-approved-note">報告者の名前は表示しません</p>
             </div>
           </section>
       
@@ -3856,7 +3897,7 @@ function doGet(e) {
     <div class="nm-success" id="nm-success">
       <div class="nm-success-icon">✅</div>
       <h3 id="lbl-nmsuccess">報告を受け付けました</h3>
-      <p>ヒヤリハット情報をありがとうございます。<br>安全管理者が内容を確認します。<br>引き続き安全な職場づくりにご協力ください。</p>
+      <p>ヒヤリハット情報をありがとうございます。<br>安全管理者が内容を確認し、承認すると、記録タブに載ります（名前は載りません）。<br>引き続き安全な職場づくりにご協力ください。</p>
       <button type="button" class="sheet-btn sheet-btn-primary" onclick="closeNM()">閉じる</button>
     </div>
   </div>
@@ -4267,10 +4308,11 @@ function doGet(e) {
       <div class="adm-sec-hdr" onclick="toggleSection(this)"><span>📋 ヒヤリハット報告 受信ボックス</span><span class="arrow">▾</span></div>
       <div class="adm-sec-body" id="sec-nm-reports" data-adm-nodirty>
         <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px">
-          <span style="font-size:16px;color:var(--sub)">モニター上のボタンから送信された報告が表示されます</span>
+          <span style="font-size:16px;color:var(--sub)">モニター上のボタンから送信された報告が表示されます。承認した報告だけが記録タブに載ります（報告者名は載りません）</span>
           <button onclick="clearReports()" class="btn-del" style="font-size:15px;padding:6px 14px">全件削除</button>
         </div>
-        <div class="report-list" id="nm-report-list"></div>
+        <div id="nm-inbox-head"></div>
+        <div class="report-list" id="nm-report-list" role="tabpanel"></div>
       </div>
     </div>
 
@@ -6215,9 +6257,8 @@ function renderDisplay() {
   renderHeat();
   renderBoards();
 
-  // Stats — sync with actual NM reports from localStorage
-  const nmReports = getNMReports();
-  const actualNMCount = nmReports.length;
+  // Stats — 手動集計と、承認済みのヒヤリ報告（記録タブに載っている件数）を比べる
+  const actualNMCount = approvedNMReports().length;
   const syncOk = actualNMCount === D.nearmiss;
   const target = D.noAccidentTarget || 1000;
   const pct = Math.min(Math.round(zeroDays()/target*100),100);
@@ -6247,8 +6288,8 @@ function renderDisplay() {
       <div class="stat-trend td">${D.nearmissdiff}</div>
       <div class="sync-indicator ${syncOk?'ok':'diff'}">
         ${syncOk
-          ? `✓ システム報告と一致（${actualNMCount}件）`
-          : `⚠ システム報告 ${actualNMCount}件 と差異あり`}
+          ? `✓ 承認済みの報告と一致（${actualNMCount}件）`
+          : `⚠ 承認済みの報告 ${actualNMCount}件 と差異あり`}
       </div>
     </div>
     <div class="monthly-bars">
@@ -6828,8 +6869,8 @@ const TRANS = {
     nmAbnComment:     {ja:'異常の状況コメント', vn:'Bình luận tình trạng bất thường'},
     nmAbnPhoto:       {ja:'異常箇所の写真', vn:'Ảnh điểm bất thường'},
     nmAbnPhotoSel:    {ja:'異常箇所の写真を選択', vn:'Chọn ảnh điểm bất thường'},
-    nmSuccessFull:    {ja:'ヒヤリハット情報をありがとうございます。安全管理者が内容を確認します。引き続き安全な職場づくりにご協力ください。',
-                       vn:'Cảm ơn bạn đã cung cấp thông tin sự cố. Người quản lý an toàn sẽ xem xét nội dung. Tiếp tục hợp tác xây dựng nơi làm việc an toàn.'},
+    nmSuccessFull:    {ja:'ヒヤリハット情報をありがとうございます。安全管理者が内容を確認し、承認すると、記録タブに載ります（名前は載りません）。引き続き安全な職場づくりにご協力ください。',
+                       vn:'Cảm ơn bạn đã cung cấp thông tin sự cố. Người quản lý an toàn sẽ xem xét nội dung. Sau khi được phê duyệt, báo cáo sẽ hiển thị ở tab Hồ sơ (không hiển thị tên). Tiếp tục hợp tác xây dựng nơi làm việc an toàn.'},
     // FAB・モーダル
     fabInsp:     {ja:'🔧 設備点検入力',vn:'🔧 Nhập kiểm tra TB'},
     fabNM:       {ja:'⚠ ヒヤリハット報告',vn:'⚠ Báo cáo sự cố'},
@@ -6848,7 +6889,7 @@ const TRANS = {
     nmCancel:    {ja:'キャンセル',    vn:'Hủy'},
     nmSubmit:    {ja:'📤 報告を送信', vn:'📤 Gửi báo cáo'},
     nmSuccess:   {ja:'報告を受け付けました',vn:'Đã nhận báo cáo'},
-    nmSuccessMsg:{ja:'ヒヤリハット情報をありがとうございます。安全管理者が内容を確認します。引き続き安全な職場づくりにご協力ください。',vn:'Cảm ơn bạn đã báo cáo sự cố. Người quản lý an toàn sẽ xem xét nội dung. Tiếp tục hợp tác để xây dựng nơi làm việc an toàn.'},
+    nmSuccessMsg:{ja:'ヒヤリハット情報をありがとうございます。安全管理者が内容を確認し、承認すると、記録タブに載ります（名前は載りません）。引き続き安全な職場づくりにご協力ください。',vn:'Cảm ơn bạn đã báo cáo sự cố. Người quản lý an toàn sẽ xem xét nội dung. Sau khi được phê duyệt, báo cáo sẽ hiển thị ở tab Hồ sơ (không hiển thị tên). Tiếp tục hợp tác để xây dựng nơi làm việc an toàn.'},
     nmClose:     {ja:'閉じる',       vn:'Đóng'},
     // 点検モーダル
     inspSelect:  {ja:'🔧 設備点検入力',vn:'🔧 Kiểm tra thiết bị'},
@@ -7192,7 +7233,8 @@ function autoCheckMonth(mo) {
     教育訓練入力済: (D.trainingRecords||[]).some(r => (r.date||'').startsWith(ym) || (r.date||'').startsWith(prevYm)),
     安全巡視入力済: (D.patrolReports||[]).some(r => (r.date||'').startsWith(ym) || (r.date||'').startsWith(prevYm)),
     設備点検入力済: (D.inspections||[]).some(p => (p.lastInspectedDate||'').startsWith(ym) || (p.lastInspectedDate||'').startsWith(prevYm)),
-    ヒヤリハット入力済: (D.nmReports||[]).some(r => (r.dt||'').startsWith(ym) || (r.dt||'').startsWith(prevYm)),
+    // 活動の記録なので、承認の状態に関係なく提出をすべて数える
+    ヒヤリハット入力済: getNMReports().some(r => (r.dt||'').startsWith(ym) || (r.dt||'').startsWith(prevYm)),
     RA入力済: (D.raItems||[]).some(r => r.done && ((r.doneDate||'').startsWith(ym) || (r.doneDate||'').startsWith(prevYm))),
   };
 }
@@ -8749,24 +8791,77 @@ function addSched() {
 function removeSched(i) { D.schedules.splice(i,1); renderQualAdm(); }
 
 // ---- Near-miss reports admin ----
+// 受信箱の絞り込み（pending / approved / returned）
+var nmInboxFilter = 'pending';
+const NM_STATUS_LABEL = { pending:'承認待ち', approved:'承認済み', returned:'差し戻し' };
+const NM_STATUS_TONE = { pending:'warn', approved:'ok', returned:'neutral' };
+
+// onclick の文字列に入れるキー（JSON 文字列にしてから属性用にエスケープ）
+function _nmKeyArg(r) { return planEsc(JSON.stringify(String(nmKey(r) || ''))); }
+// ISO の受付日時を端末の時刻で「YYYY-MM-DD HH:MM」にする
+function _nmFmtDateTime(iso) {
+  if (!iso) return '—';
+  const d = new Date(iso);
+  if (isNaN(d.getTime())) return String(iso);
+  return localDateTimeStr(d).replace('T', ' ');
+}
+function setNMInboxFilter(f) {
+  if (!NM_STATUS_LABEL[f]) return;
+  nmInboxFilter = f;
+  renderNMReports();
+}
+function _nmCardHtml(r) {
+  const st = nmStatus(r);
+  const synced = !!r._fsId;
+  const k = _nmKeyArg(r);
+  const chips = (synced ? chip(NM_STATUS_TONE[st], NM_STATUS_LABEL[st]) : chip('info', '同期待ち'))
+    + (r.good ? ' ' + chip('report', 'グッド') : '');
+  // 未同期の報告は Firestore の ID が無く更新できないので、ボタンを出さない
+  const actions = synced ? `
+      <div class="nm-card-actions">
+        <button type="button" class="adm-btn nm-btn-approve" onclick="setNMStatus(${k},'approved')"${st === 'approved' ? ' disabled' : ''}>承認</button>
+        <button type="button" class="adm-btn nm-btn-return" onclick="setNMStatus(${k},'returned')"${st === 'returned' ? ' disabled' : ''}>差し戻し</button>
+        <button type="button" class="adm-btn nm-btn-good" aria-pressed="${r.good ? 'true' : 'false'}" onclick="toggleNMGood(${k})">${r.good ? 'グッド済み' : 'グッド'}</button>
+        <button type="button" class="btn-del" onclick="deleteReport(${k})">削除</button>
+      </div>` : '';
+  return `
+    <div class="report-card nm-card nm-st-${st}" data-nm-key="${planEsc(nmKey(r) || '')}">
+      <div class="report-card-hdr">
+        <div class="nm-card-chips">${chips}</div>
+        <div class="report-card-meta">受付 ${planEsc(_nmFmtDateTime(r.submittedAt))}</div>
+      </div>
+      <div class="report-card-loc">📍 ${planEsc(r.loc||'場所未記入')} ／ ${planEsc(r.type||'種類未選択')}</div>
+      <div class="report-card-meta">🏢 ${planEsc(r.dept||'部門未記入')} ／ 報告者：${planEsc(r.name||'匿名')} ／ 🕐 発生 ${planEsc((r.dt||'—').replace('T', ' '))}</div>
+      <div class="report-card-body">${planEsc(r.desc||'').replace(/\n/g,'<br>')}</div>
+      ${r.comment?`<div class="nm-card-comment">💡 ${planEsc(r.comment)}</div>`:''}
+      ${_nmPhotoHtml(r)}${actions}
+    </div>`;
+}
 function renderNMReports() {
   const reports = getNMReports();
   const el = document.getElementById('nm-report-list');
   if(!el) return;
-  if(!reports.length){ el.innerHTML='<div class="report-no">報告はまだありません</div>'; return; }
-  el.innerHTML=reports.slice().reverse().map((r,i)=>`
-    <div class="report-card">
-      <div class="report-card-hdr">
-        <div>
-          <div class="report-card-loc">📍 ${planEsc(r.loc||'場所未記入')} ／ ${planEsc(r.type||'種類未選択')}</div>
-          <div class="report-card-meta">🏢 ${planEsc(r.dept||'部門未記入')} ／ 🕐 ${planEsc(r.dt||'—')} ／ 報告者：${planEsc(r.name||'匿名')}</div>
-        </div>
-        <button class="btn-del" style="font-size:14px;padding:4px 10px" onclick="deleteReport(${reports.length-1-i})">削除</button>
-      </div>
-      <div class="report-card-body">${planEsc(r.desc||'').replace(/\n/g,'<br>')}</div>
-      ${r.comment?`<div style="margin-top:6px;font-size:16px;color:var(--sub)">💡 ${planEsc(r.comment)}</div>`:''}
-      ${_nmPhotoHtml(r)}
-    </div>`).join('');
+  const head = document.getElementById('nm-inbox-head');
+  const counts = { pending:0, approved:0, returned:0 };
+  reports.forEach(r => { counts[nmStatus(r)] = (counts[nmStatus(r)]||0) + 1; });
+  const legacy = reports.filter(r => !r.status).length;
+  if (head) {
+    head.innerHTML =
+      '<div class="seg nm-tabs" role="tablist" aria-label="承認の状態">'
+      + ['pending','approved','returned'].map(f =>
+        '<button type="button" class="seg-btn" role="tab" id="nm-tab-' + f + '" aria-selected="' + (nmInboxFilter === f) + '"'
+        + ' aria-controls="nm-report-list" onclick="setNMInboxFilter(\'' + f + '\')">'
+        + planEsc(NM_STATUS_LABEL[f]) + ' <span class="nm-tab-count">' + counts[f] + '</span></button>').join('')
+      + '</div>'
+      + (legacy ? '<div class="nm-legacy-note" role="note"><span>以前の報告 ' + legacy + ' 件が承認待ちになっています（承認の仕組みができる前の報告です）。</span>'
+        + '<button type="button" class="adm-btn nm-btn-approve" onclick="approveAllLegacyNM()">まとめて承認</button></div>' : '');
+  }
+  const list = reports.filter(r => nmStatus(r) === nmInboxFilter).sort(_nmNewestFirst);
+  if(!list.length){
+    el.innerHTML = '<div class="report-no">' + (reports.length ? planEsc(NM_STATUS_LABEL[nmInboxFilter]) + 'の報告はありません' : '報告はまだありません') + '</div>';
+    return;
+  }
+  el.innerHTML = list.map(_nmCardHtml).join('');
 }
 // ─── ヒヤリハット報告（Firestore + localStorageキャッシュ）───
 var _nmCache = null; // メモリキャッシュ
@@ -8778,6 +8873,86 @@ function getNMReports() {
 function saveNMReports(arr) {
   _nmCache = arr;
   try { localStorage.setItem('nm_reports', JSON.stringify(arr)); } catch(e){ console.warn('[NM] 端末への保存に失敗しました', e); }
+}
+// ─── 承認・差し戻し・グッド ───
+// 報告を指すキー（Firestore の ID、未同期なら送信日時）
+function nmKey(r) { return r ? (r._fsId || r.submittedAt) : undefined; }
+// status が無い（承認の仕組みより前の）報告は承認待ちとして扱う
+function nmStatus(r) { return (r && r.status) || 'pending'; }
+function _nmNewestFirst(a, b) { return (b.submittedAt || b.dt || '').localeCompare(a.submittedAt || a.dt || ''); }
+// 承認済みだけを新しい順で返す（記録タブで公開するのはこれだけ）
+function approvedNMReports() {
+  return getNMReports().filter(r => nmStatus(r) === 'approved').sort(_nmNewestFirst);
+}
+function _nmRerender() {
+  renderNMReports();
+  renderNMAnalysis();
+}
+// 報告に部分更新をかける。先に端末を更新して再描画し、Firestore に失敗したものは元に戻す
+// items: [{ key, patch }]
+async function _nmApplyPatches(items) {
+  const arr = getNMReports();
+  const done = [];
+  items.forEach(({ key, patch }) => {
+    const r = arr.find(x => nmKey(x) === key);
+    if (!r) return;
+    const prev = {};
+    Object.keys(patch).forEach(f => { prev[f] = Object.prototype.hasOwnProperty.call(r, f) ? r[f] : undefined; });
+    Object.assign(r, patch);
+    done.push({ key, fsId: r._fsId, patch, prev });
+  });
+  if (!done.length) return false;
+  saveNMReports(arr);
+  _nmRerender();
+  if (!window.FS || typeof window.FS.fsUpdateNMReport !== 'function') return true; // オフライン：端末内だけ
+  const results = await Promise.allSettled(done.map(d => window.FS.fsUpdateNMReport(d.fsId, d.patch)));
+  const failed = done.filter((d, i) => results[i].status === 'rejected');
+  if (failed.length) {
+    results.forEach(res => { if (res.status === 'rejected') console.warn('[FS] updateNM error:', res.reason); });
+    const cur = getNMReports();
+    failed.forEach(d => {
+      const r = cur.find(x => nmKey(x) === d.key);
+      if (!r) return;
+      Object.keys(d.prev).forEach(f => { if (d.prev[f] === undefined) delete r[f]; else r[f] = d.prev[f]; });
+    });
+    saveNMReports(cur);
+    _nmRerender();
+    showToast('⚠ 保存に失敗しました。通信を確認して、もう一度お試しください');
+    return false;
+  }
+  refreshNMReports();
+  return true;
+}
+// 対象を探す。未同期（_fsId 無し）なら知らせて null を返す
+function _nmFindSynced(key) {
+  const r = getNMReports().find(x => nmKey(x) === key);
+  if (!r) return null;
+  if (!r._fsId) { showToast('⚠ 同期待ちのため操作できません'); return null; }
+  return r;
+}
+async function setNMStatus(key, status) {
+  if (!NM_STATUS_LABEL[status]) return false;
+  if (!_nmFindSynced(key)) return false;
+  return _nmApplyPatches([{ key, patch: { status, reviewedAt: new Date().toISOString() } }]);
+}
+// グッドは回数ではなく印（PIN が共有で、誰が押したか区別できないため）
+async function toggleNMGood(key) {
+  const r = _nmFindSynced(key);
+  if (!r) return false;
+  const good = !r.good;
+  return _nmApplyPatches([{ key, patch: { good, goodAt: good ? new Date().toISOString() : null } }]);
+}
+// status の無い（以前の）報告だけをまとめて承認する
+async function approveAllLegacyNM() {
+  const legacy = getNMReports().filter(r => !r.status);
+  const targets = legacy.filter(r => r._fsId);
+  if (!targets.length) {
+    if (legacy.length) showToast('⚠ 同期待ちのため操作できません');
+    return false;
+  }
+  if (!confirm('以前の報告 ' + targets.length + ' 件をまとめて承認しますか？\n承認すると記録タブに載ります。')) return false;
+  const now = new Date().toISOString();
+  return _nmApplyPatches(targets.map(r => ({ key: nmKey(r), patch: { status:'approved', reviewedAt: now } })));
 }
 // 表示用の写真ソース：Storage のURLを優先し、無ければ端末内の base64 を使う
 function _nmPhotoSrcs(r) {
@@ -8797,26 +8972,30 @@ function refreshNMReports() {
   window.FS.fsGetNMReports().then(arr => {
     _nmCache = arr;
     try { localStorage.setItem('nm_reports', JSON.stringify(arr)); } catch(e){ console.warn('[NM] 端末への保存に失敗しました', e); }
-    renderNMReports();
+    _nmRerender();
   }).catch(e => console.warn('[FS] refreshNM error:', e));
 }
-function deleteReport(i) {
+// 報告をキー（nmKey）で指定して削除する。表示順の位置では指定しない（Firestore の並びとずれるため）
+function deleteReport(key) {
   const r = getNMReports();
+  const i = r.findIndex(x => nmKey(x) === key);
+  if (i < 0) return;
   const target = r[i];
-  if (window.FS && target) {
-    if (target.photoUrls && target.photoUrls.length) window.FS.fsDeletePhotos(target.photoUrls);
+  if (!confirm('この報告を削除しますか？')) return;
+  if (window.FS) {
+    if (target.photoUrls && target.photoUrls.length && window.FS.fsDeletePhotos) window.FS.fsDeletePhotos(target.photoUrls);
     if (target._fsId) window.FS.fsDeleteNMReport(target._fsId).then(() => refreshNMReports());
   }
-  r.splice(i, 1); saveNMReports(r); renderNMReports();
+  r.splice(i, 1); saveNMReports(r); _nmRerender();
 }
 function clearReports() {
   if (!confirm('全件削除しますか？')) return;
   const r = getNMReports();
   if (window.FS) {
-    r.forEach(x => { if (x.photoUrls && x.photoUrls.length) window.FS.fsDeletePhotos(x.photoUrls); });
+    r.forEach(x => { if (x.photoUrls && x.photoUrls.length && window.FS.fsDeletePhotos) window.FS.fsDeletePhotos(x.photoUrls); });
     Promise.all(r.filter(x => x._fsId).map(x => window.FS.fsDeleteNMReport(x._fsId)))
-      .then(() => { saveNMReports([]); _nmCache = []; renderNMReports(); });
-  } else { saveNMReports([]); renderNMReports(); }
+      .then(() => { saveNMReports([]); _nmRerender(); });
+  } else { saveNMReports([]); _nmRerender(); }
 }
 
 
@@ -9384,7 +9563,8 @@ async function submitNM() {
     comment: document.getElementById('nm-comment').value,
     photos: nmPhotos.slice(),
     photoUrls: [],
-    submittedAt: new Date().toISOString()
+    submittedAt: new Date().toISOString(),
+    status: 'pending' // 管理画面で承認されると記録タブに載る
   };
 
   // ── 写真を Cloud Storage にアップロード（全端末から閲覧できるようにする）──
@@ -9439,22 +9619,55 @@ document.getElementById('nm-modal').addEventListener('click',e=>{
 
 // ===================== NM ANALYSIS CHARTS =====================
 
-function renderNMAnalysis() {
-  const reports = getNMReports();
-  const actualCount = reports.length;
-  const manualCount = D.nearmiss || 0;
-  const syncOk = actualCount === manualCount;
+// 年度（4月始まり）の開始日 'YYYY-04-01' を返す（ヒヤリハット用の小さな関数）
+function nmFiscalYearStart(d = new Date()) {
+  const y = d.getMonth() >= 3 ? d.getFullYear() : d.getFullYear() - 1;
+  return y + '-04-01';
+}
+// 報告の日付（発生日時を優先し、無ければ受付日時を端末の日付にする）
+function _nmDateStr(r) {
+  if (r.dt) return String(r.dt).slice(0, 10);
+  if (r.submittedAt) { const d = new Date(r.submittedAt); if (!isNaN(d.getTime())) return localDateStr(d); }
+  return '';
+}
+// 記録タブの「承認済みの報告」一覧（報告者名は出さず、部門までにする）
+function _nmApprovedItemHtml(r) {
+  const meta = [
+    planEsc((r.dt || '—').replace('T', ' ')),
+    '📍 ' + planEsc(r.loc || '場所未記入'),
+    planEsc(r.type || '種類未選択'),
+    '🏢 ' + planEsc(r.dept || '部門未記入'),
+  ].join(' ／ ');
+  return '<div class="nm-approved-item" role="listitem">'
+    + '<div class="nm-approved-meta">' + meta + (r.good ? ' ' + chip('report', 'グッド') : '') + '</div>'
+    + '<div class="nm-approved-desc">' + planEsc(r.desc || '').replace(/\n/g, '<br>') + '</div>'
+    + (r.comment ? '<div class="nm-approved-comment">💡 対策：' + planEsc(r.comment) + '</div>' : '')
+    + _nmPhotoHtml(r)
+    + '</div>';
+}
 
-  // 整合性バー
-  document.getElementById('d-nm-actual').textContent = actualCount;
-  document.getElementById('d-nm-manual').textContent = manualCount;
-  document.getElementById('d-nm-sync-status').innerHTML =
-    '<div class="nm-sync-badge '+(syncOk?'sync-ok':'sync-diff')+'">'
-    +(syncOk?'✓ 件数一致':('⚠ 差異 '+Math.abs(actualCount-manualCount)+'件'))
-    +'</div>'
-    +'<div style="font-size:14px;color:var(--sub);margin-top:4px;text-align:center">'
-    +(syncOk?'一致しています':(actualCount>manualCount?'報告が多い':'入力が多い'))
-    +'</div>';
+function renderNMAnalysis() {
+  // 公開するのは承認済みの報告だけ
+  const reports = approvedNMReports();
+  const now = new Date();
+  const fyStart = nmFiscalYearStart(now);
+  const fyEnd = (Number(fyStart.slice(0, 4)) + 1) + '-04-01';
+  const ym = localDateStr(now).slice(0, 7);
+  const inFY = reports.filter(r => { const d = _nmDateStr(r); return d >= fyStart && d < fyEnd; });
+
+  // 今年度の件数（承認済み・今月・グッド）
+  const setText = (id, v) => { const el = document.getElementById(id); if (el) el.textContent = v; };
+  setText('d-nm-actual', inFY.length);
+  setText('d-nm-month', inFY.filter(r => _nmDateStr(r).startsWith(ym)).length);
+  setText('d-nm-good', inFY.filter(r => r.good).length);
+  setText('d-nm-fy', '今年度（' + fyStart.slice(0, 4) + '年4月〜）');
+
+  const listEl = document.getElementById('nm-approved-list');
+  if (listEl) {
+    listEl.innerHTML = reports.length
+      ? reports.map(_nmApprovedItemHtml).join('')
+      : '<div class="report-no">承認済みの報告はまだありません</div>';
+  }
 
   const showND = (listId, nodataId) => {
     document.getElementById(nodataId).hidden = false;
@@ -10220,9 +10433,11 @@ function exportCSV(type) {
     downloadCSV(`クレーン点検記録_${today}.csv`, rows);
 
   } else if (type === 'nm') {
-    const rows = [['報告日時','種別','発生場所','状況・内容','再発防止策','報告者']];
-    (D.nmReports||[]).forEach(r=>{
-      rows.push([r.dt||'',r.category||'',r.location||'',r.detail||'',r.prevent||'',r.reporter||'']);
+    // 報告は D ではなく nm_reports（Firestore のキャッシュ）にある
+    const rows = [['報告日時','発生場所','種別','状況・内容','改善提案・対策','報告者','部門','状態','グッド']];
+    getNMReports().forEach(r=>{
+      rows.push([r.dt||'',r.loc||'',r.type||'',r.desc||'',r.comment||'',r.name||'',r.dept||'',
+        NM_STATUS_LABEL[nmStatus(r)]||'',r.good?'グッド':'']);
     });
     downloadCSV(`ヒヤリハット記録_${today}.csv`, rows);
 
@@ -11016,7 +11231,7 @@ function recordStatus(id) {
     case 'slide-ra': { const n = count('slide-ra'); return n ? chip('danger', '期限切れ ' + n) : ''; }
     case 'slide-legal': { const n = count('slide-legal'); return n ? chip(count('slide-legal','danger') ? 'danger' : 'warn', '要確認 ' + n) : ''; }
     case 'slide-qual': { const n = count('slide-qual'); return n ? chip(count('slide-qual','danger') ? 'danger' : 'warn', '要確認 ' + n) : ''; }
-    case 'slide-nm-analysis': { const n = getNMReports().length; return '<span class="list-meta">' + n + ' ' + esc(ut('items')) + '</span>'; }
+    case 'slide-nm-analysis': { const n = approvedNMReports().length; return '<span class="list-meta">' + n + ' ' + esc(ut('items')) + '</span>'; }
     default: return '';
   }
 }
