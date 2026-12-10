@@ -33,9 +33,11 @@ v179 から、ヒヤリハット報告の承認（Firestore `nmReports` の upda
 
 ## 開発
 
+パッケージ管理は pnpm です（版は `package.json` の `packageManager` で指定しています。`corepack enable` で合わせられます）。
+
 ```bash
-npm install
-npm test          # Vitest + jsdom のテスト
+pnpm install
+pnpm test         # Vitest + jsdom のテスト
 ```
 
 - テストは `tests/` にあります。`tests/helpers/loadApp.js` が `index.html` を jsdom で読み込みます（Firebase は読み込まれません）。
