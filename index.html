@@ -7143,7 +7143,8 @@ function autoCheckMonth(mo) {
     教育訓練入力済: (D.trainingRecords||[]).some(r => (r.date||'').startsWith(ym) || (r.date||'').startsWith(prevYm)),
     安全巡視入力済: (D.patrolReports||[]).some(r => (r.date||'').startsWith(ym) || (r.date||'').startsWith(prevYm)),
     設備点検入力済: (D.inspections||[]).some(p => (p.lastInspectedDate||'').startsWith(ym) || (p.lastInspectedDate||'').startsWith(prevYm)),
-    ヒヤリハット入力済: (D.nmReports||[]).some(r => (r.dt||'').startsWith(ym) || (r.dt||'').startsWith(prevYm)),
+    // 活動の記録なので、承認の状態に関係なく提出をすべて数える
+    ヒヤリハット入力済: getNMReports().some(r => (r.dt||'').startsWith(ym) || (r.dt||'').startsWith(prevYm)),
     RA入力済: (D.raItems||[]).some(r => r.done && ((r.doneDate||'').startsWith(ym) || (r.doneDate||'').startsWith(prevYm))),
   };
 }
@@ -10134,9 +10135,11 @@ function exportCSV(type) {
     downloadCSV(`クレーン点検記録_${today}.csv`, rows);
 
   } else if (type === 'nm') {
-    const rows = [['報告日時','種別','発生場所','状況・内容','再発防止策','報告者']];
-    (D.nmReports||[]).forEach(r=>{
-      rows.push([r.dt||'',r.category||'',r.location||'',r.detail||'',r.prevent||'',r.reporter||'']);
+    // 報告は D ではなく nm_reports（Firestore のキャッシュ）にある
+    const rows = [['報告日時','発生場所','種別','状況・内容','改善提案・対策','報告者','部門','状態','グッド']];
+    getNMReports().forEach(r=>{
+      rows.push([r.dt||'',r.loc||'',r.type||'',r.desc||'',r.comment||'',r.name||'',r.dept||'',
+        NM_STATUS_LABEL[nmStatus(r)]||'',r.good?'グッド':'']);
     });
     downloadCSV(`ヒヤリハット記録_${today}.csv`, rows);
 

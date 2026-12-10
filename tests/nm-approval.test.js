@@ -1,5 +1,5 @@
 // ヒヤリハットの承認・差し戻し・グッド（管理画面）と、記録タブでの公開のテスト
-import { describe, it, expect, afterEach } from 'vitest'
+import { describe, it, expect, afterEach, vi } from 'vitest'
 import { loadApp } from './helpers/loadApp.js'
 
 let app
@@ -358,5 +358,33 @@ describe('件数をそろえる箇所', () => {
     expect(ind.classList.contains('ok')).toBe(true)
     expect(ind.textContent).toContain('承認済み')
     expect(ind.textContent).toContain('3')
+  })
+})
+
+describe('CSV と月次チェック', () => {
+  it('exportCSV("nm") は getNMReports を読み、実際のフィールドと状態・グッドを出す', () => {
+    app = load()
+    const { win } = app
+    const spy = vi.fn()
+    win.downloadCSV = spy
+    win.exportCSV('nm')
+    expect(spy).toHaveBeenCalledTimes(1)
+    const rows = spy.mock.calls[0][1]
+    expect(rows[0]).toEqual(['報告日時', '発生場所', '種別', '状況・内容', '改善提案・対策', '報告者', '部門', '状態', 'グッド'])
+    expect(rows.length).toBe(8)
+    const f1 = rows.find((r) => r[3] === '手を挟みそうになった')
+    expect(f1).toEqual(['2026-12-01T09:00', '第一工場', '挟まれ', '手を挟みそうになった', 'カバーを付ける', '山田 太郎', '製造部', '承認済み', 'グッド'])
+    const f5 = rows.find((r) => r[3] === '以前の報告')
+    expect(f5[7]).toBe('承認待ち')
+    expect(f5[8]).toBe('')
+    expect(rows.find((r) => r[3] === '差し戻した報告')[7]).toBe('差し戻し')
+  })
+
+  it('autoCheckMonth のヒヤリハット入力済は、承認の状態に関係なく提出があれば true', () => {
+    app = load({ reports: [{ _fsId: 'a', dt: '2026-10-05T09:00', status: 'returned', desc: 'x' }, { dt: '2026-11-05T09:00', desc: 'y' }] })
+    const { win } = app
+    expect(win.autoCheckMonth(10).ヒヤリハット入力済).toBe(true)
+    expect(win.autoCheckMonth(11).ヒヤリハット入力済).toBe(true)
+    expect(win.autoCheckMonth(9).ヒヤリハット入力済).toBe(false)
   })
 })
