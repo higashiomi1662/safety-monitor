@@ -2420,6 +2420,76 @@ body.mode-kiosk .mc-body{ flex:1; min-height:0; grid-template-columns:1fr 1fr; }
 body.mode-kiosk .tr-top{ margin-bottom:var(--sp-3); }
 
 /* ===================================================================
+   安全資料PDF（管理画面 #sec-docs：追加パネル・年度タブ・一覧）
+   =================================================================== */
+.doc-add-panel{
+  display:flex; flex-direction:column; gap:var(--sp-2); padding:var(--sp-4);
+  background:var(--c-surface); border:1px solid var(--c-line); border-radius:var(--r-md);
+}
+.doc-add-title{ margin:0 0 var(--sp-1); font-size:var(--fs-lg); font-weight:700; color:var(--c-ink); }
+.doc-add-label{ font-size:15px; font-weight:700; color:var(--c-ink-2); }
+.doc-fy-select{ width:100%; max-width:420px; }
+.doc-add-btn{
+  min-height:var(--tap-lg); width:100%; max-width:420px; margin-top:var(--sp-2); padding:0 var(--sp-5);
+  border:0; border-radius:var(--r-md); background:var(--c-info); color:#fff;
+  font:inherit; font-size:var(--fs-lg); font-weight:700; cursor:pointer;
+}
+.doc-add-btn:hover{ background:#084A94; }
+.doc-add-btn:disabled{ opacity:.5; cursor:default; }
+.doc-add-note{ margin:0; font-size:var(--fs-sm); color:var(--c-sub); }
+.doc-progress{ display:flex; flex-direction:column; gap:var(--sp-1); max-width:420px; padding:var(--sp-3); background:var(--c-info-bg); border-radius:var(--r-sm); }
+.doc-progress[hidden]{ display:none; }
+.doc-progress-text{ font-size:var(--fs-sm); font-weight:700; color:var(--c-info); }
+.doc-progress .progress{ background:var(--c-surface); }
+.doc-upload-msg{
+  margin:0; padding:var(--sp-3); white-space:pre-line; font-size:var(--fs-sm); font-weight:700;
+  background:var(--c-warn-bg); color:var(--c-warn-text); border:1px solid var(--c-warn-line); border-radius:var(--r-sm);
+}
+.doc-upload-msg[hidden]{ display:none; }
+
+/* 年度の切り替え（丸いピル・件数付き） */
+.doc-fy-tabs{ display:flex; flex-wrap:wrap; gap:var(--sp-2); }
+.doc-fy-tab{
+  min-height:var(--tap); display:inline-flex; align-items:center; gap:var(--sp-2); padding:0 var(--sp-4);
+  border:1px solid var(--c-field-line); border-radius:var(--r-pill); background:var(--c-surface); color:var(--c-ink);
+  font:inherit; font-size:var(--fs-md); font-weight:700; cursor:pointer;
+}
+.doc-fy-tab:hover{ background:var(--c-neutral-bg); }
+.doc-fy-tab.is-active{ background:var(--c-info); border-color:var(--c-info); color:#fff; }
+.doc-fy-count{
+  min-width:24px; padding:0 6px; border-radius:var(--r-pill); text-align:center;
+  font-size:var(--fs-xs); line-height:22px; background:var(--c-neutral-bg); color:var(--c-sub);
+}
+.doc-fy-tab.is-active .doc-fy-count{ background:#fff; color:var(--c-info); }
+.doc-fy-range{ margin:0; font-size:var(--fs-sm); color:var(--c-sub); }
+
+/* 一覧の行 */
+.doc-list{ display:flex; flex-direction:column; gap:var(--sp-2); }
+.doc-row{
+  display:flex; flex-wrap:wrap; align-items:center; gap:var(--sp-3); padding:var(--sp-3) var(--sp-4);
+  background:var(--c-surface); border:1px solid var(--c-line); border-radius:var(--r-md);
+}
+.doc-row.is-missing{ border-color:var(--c-warn-line); }
+.doc-row-main{ flex:1 1 260px; min-width:0; display:flex; flex-direction:column; gap:var(--sp-1); }
+#admin #sec-docs .doc-name-input{
+  width:100%; min-height:40px !important; padding-left:6px; font-weight:700;
+  border-color:transparent !important; background-color:transparent !important;
+}
+#admin #sec-docs .doc-name-input:hover{ border-color:var(--c-line) !important; }
+#admin #sec-docs .doc-name-input:focus{ border-color:var(--c-info) !important; background-color:#fff !important; }
+.doc-row-meta{ padding-left:6px; font-size:var(--fs-sm); color:var(--c-sub); }
+.doc-row-warn{ display:flex; flex-direction:column; align-items:flex-start; gap:var(--sp-1); padding-left:6px; }
+.doc-row-note{ margin:0; font-size:var(--fs-sm); line-height:1.6; color:var(--c-warn-text); }
+.doc-row-actions{ display:flex; flex-wrap:wrap; align-items:center; gap:var(--sp-2); }
+.doc-open{
+  min-height:var(--tap); display:inline-flex; align-items:center; padding:0 var(--sp-4);
+  border:2px solid var(--c-info); border-radius:10px; color:var(--c-info); font-weight:700; text-decoration:none; white-space:nowrap;
+}
+.doc-open:hover{ background:var(--c-info-bg); }
+.doc-row-fy{ max-width:260px; }
+.doc-empty{ margin:0; padding:var(--sp-5); text-align:center; color:var(--c-sub); }
+
+/* ===================================================================
    タブレット（600px〜）
    =================================================================== */
 @media (min-width:600px){
@@ -4197,16 +4267,26 @@ function doGet(e) {
     <!-- その他安全資料の保管場所（PDF） -->
     <div class="adm-section">
       <div class="adm-sec-hdr" onclick="toggleSection(this)"><span>📁 その他安全に関する資料の保管場所（PDF）</span><span class="arrow">▾</span></div>
-      <div class="adm-sec-body hidden" id="sec-docs">
-        <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:8px">
-          <span style="font-size:15px;color:var(--sub)">マニュアル・SDS・安全基準書・点検要領など、PDF資料をまとめて保管できます</span>
-          <label style="background:var(--accent);color:#fff;font-size:14px;font-weight:700;padding:8px 18px;border-radius:6px;cursor:pointer;white-space:nowrap;">
-            ＋ PDFを追加
-            <input type="file" accept="application/pdf" multiple onchange="addOtherDoc(this.files)" style="display:none">
-          </label>
+      <div class="adm-sec-body hidden" id="sec-docs" data-adm-nodirty>
+        <p class="adm-note">マニュアル・SDS・安全基準書・点検要領など、PDF資料を年度ごと（4月〜翌3月）にまとめて保管できます。PDFはクラウドに保存され、この管理画面からどの端末でも開けます。</p>
+        <!-- 資料を追加 -->
+        <div class="doc-add-panel">
+          <h3 class="doc-add-title">資料を追加</h3>
+          <label class="doc-add-label" for="doc-fy-select">どの年度の資料ですか</label>
+          <select id="doc-fy-select" class="doc-fy-select"></select>
+          <button type="button" id="doc-add-btn" class="doc-add-btn" onclick="document.getElementById('doc-file-input').click()">PDFを選んで追加</button>
+          <input type="file" id="doc-file-input" accept="application/pdf" multiple hidden onchange="addOtherDoc(this.files); this.value = ''">
+          <p class="doc-add-note">1ファイル20MBまで。クラウドに保存するので、どの端末からも開けます。</p>
+          <div id="doc-upload-progress" class="doc-progress" role="status" aria-live="polite" hidden>
+            <span id="doc-upload-text" class="doc-progress-text"></span>
+            <div class="progress"><div id="doc-upload-bar" class="progress-fill tone-bg-info"></div></div>
+          </div>
+          <p id="doc-upload-msg" class="doc-upload-msg" role="alert" hidden></p>
         </div>
-        <div style="font-size:12px;color:var(--sub);margin-bottom:10px">※ PDFはブラウザ内に保存されます。容量が大きい場合は端末のローカル保存のみとなるため、クラウドバックアップ（☁ Googleドライブ連携）も併用してください。</div>
-        <div id="other-docs-list" style="display:flex;flex-direction:column;gap:8px;max-height:480px;overflow-y:auto;"></div>
+        <!-- 年度別の一覧 -->
+        <div id="doc-fy-tabs" class="doc-fy-tabs" role="tablist" aria-label="年度"></div>
+        <p id="doc-fy-range" class="doc-fy-range"></p>
+        <div id="other-docs-list" class="doc-list" role="tabpanel"></div>
       </div>
     </div>
 
@@ -7163,6 +7243,23 @@ function fiscalMonthIndex(dateStr) {
   const FM = [4,5,6,7,8,9,10,11,12,1,2,3];
   return FM.indexOf(mo);
 }
+// 年度（3月決算：4月〜翌3月）。"YYYY-MM-DD" の文字列から年・月を読む（UTC のずれを避ける）
+function fiscalYearOf(dateStr) {
+  const m = /^(\d{4})-(\d{2})/.exec(String(dateStr || ''));
+  if (!m) return null;
+  const y = parseInt(m[1], 10), mo = parseInt(m[2], 10);
+  return mo <= 3 ? y - 1 : y;
+}
+// 例: 2026 → 「2026年度（2026年4月〜2027年3月）」
+function fiscalYearLabel(fy) {
+  const y = Number(fy);
+  return y + '年度（' + y + '年4月〜' + (y + 1) + '年3月）';
+}
+// 例: 2026 → 「2026年4月1日〜2027年3月31日」
+function fiscalYearRangeText(fy) {
+  const y = Number(fy);
+  return y + '年4月1日〜' + (y + 1) + '年3月31日';
+}
 
 function getTrainingRate() {
   const recs = D.trainingRecords || [];
@@ -7908,64 +8005,222 @@ function renderAdmin() {
   });
 }
 
-// ── その他安全資料（PDF保管） ──────────────────────────────
-function addOtherDoc(files) {
-  if (!files || !files.length) return;
-  const list = Array.from(files);
-  let remaining = list.length;
-  list.forEach(f => {
-    if (f.type !== 'application/pdf') { remaining--; return; }
-    const reader = new FileReader();
-    reader.onload = e => {
-      if (!D.otherDocs) D.otherDocs = [];
-      D.otherDocs.push({
-        id: 'doc_' + Date.now() + '_' + Math.random().toString(36).slice(2,7),
-        name: f.name.replace(/\.pdf$/i,''),
-        date: localDateStr(),
-        size: f.size,
-        pdfData: e.target.result
-      });
-      remaining--;
-      if (remaining <= 0) { persist(); renderOtherDocs(); showToast(); }
-    };
-    reader.onerror = () => { remaining--; };
-    reader.readAsDataURL(f);
-  });
+// ── その他安全資料（PDF保管・年度別） ──────────────────────────────
+// PDF 本体は Cloud Storage（otherDocs/{id}.pdf）に置き、D.otherDocs[] には
+// {id, name, date, size, fy, url, path} だけを持つ（pdfData は使わない）
+const DOC_MAX_BYTES = 20*1024*1024;
+let docsFyView = fiscalYearOf(localDateStr());   // 一覧で選んでいる年度（初期値は今年度）
+let docsUploading = false;                       // アップロード中は二重に追加させない
+
+function currentFiscalYear() { return fiscalYearOf(localDateStr()); }
+// fy が無い古いデータは登録日から年度を補う
+function otherDocFy(d) {
+  const fy = Number(d && d.fy);
+  if (Number.isInteger(fy) && fy > 0) return fy;
+  const byDate = fiscalYearOf(d && d.date);
+  return byDate == null ? currentFiscalYear() : byDate;
 }
-function deleteOtherDoc(id) {
+// ブラウザによっては type が空になるため、拡張子でも判定する
+function isPdfFile(f) {
+  return !!f && (f.type === 'application/pdf' || (!f.type && /\.pdf$/i.test(f.name || '')));
+}
+// パネル内の知らせ（空文字で消す）
+function setDocMsg(text) {
+  const el = document.getElementById('doc-upload-msg');
+  if (!el) return;
+  el.textContent = text || '';
+  el.hidden = !text;
+}
+// 進み具合の帯。current が null のときは閉じてボタンを戻す
+function setDocProgress(current, total) {
+  const active = current != null && total > 0;
+  const btn = document.getElementById('doc-add-btn');
+  const sel = document.getElementById('doc-fy-select');
+  if (btn) btn.disabled = active;
+  if (sel) sel.disabled = active;
+  const box = document.getElementById('doc-upload-progress');
+  if (!box) return;
+  box.hidden = !active;
+  if (!active) return;
+  const text = document.getElementById('doc-upload-text');
+  const bar = document.getElementById('doc-upload-bar');
+  if (text) text.textContent = 'アップロード中… ' + current + ' / ' + total;
+  if (bar) bar.style.width = Math.round((current - 1) / total * 100) + '%';
+}
+async function addOtherDoc(files) {
+  // FileList は input を空にすると消えるので、最初に配列へ写す
+  const list = Array.from(files || []);
+  if (!list.length || docsUploading) return;
+  const fs = window.FS;
+  if (!fs || typeof fs.fsUploadDoc !== 'function') {
+    setDocMsg('オフラインのため登録できません。インターネットにつながってから、もう一度追加してください。');
+    return;
+  }
+  const sel = document.getElementById('doc-fy-select');
+  const fy = parseInt(sel && sel.value, 10) || currentFiscalYear();
+  const notPdf = [], tooBig = [], failed = [];
+  const targets = list.filter(f => {
+    if (!isPdfFile(f)) { notPdf.push(f.name); return false; }
+    if (f.size > DOC_MAX_BYTES) { tooBig.push(f.name); return false; }
+    return true;
+  });
+  setDocMsg('');
+  let added = 0;
+  if (targets.length) {
+    docsUploading = true;
+    try {
+      // 1件ずつ保存し、成功したものだけ一覧に足す
+      for (let i = 0; i < targets.length; i++) {
+        const f = targets[i];
+        setDocProgress(i + 1, targets.length);
+        const id = 'doc_' + Date.now() + '_' + Math.random().toString(36).slice(2,7);
+        try {
+          const { url, path } = await fs.fsUploadDoc(f, id);
+          if (!D.otherDocs) D.otherDocs = [];
+          D.otherDocs.push({ id, name: f.name.replace(/\.pdf$/i,''), date: localDateStr(), size: f.size, fy, url, path });
+          added++;
+        } catch (e) {
+          console.warn('[docs] PDF のアップロードに失敗:', f.name, e);
+          failed.push(f.name);
+        }
+      }
+    } finally {
+      docsUploading = false;
+      setDocProgress(null, 0);
+    }
+  }
+  if (added) {
+    docsFyView = fy;   // 追加した年度の一覧を見せる
+    persist();
+    renderOtherDocs();
+    showToast('✓ ' + added + '件の資料を追加しました');
+  }
+  const msgs = [];
+  if (tooBig.length) msgs.push('20MBを超えるため追加できませんでした：' + tooBig.join('、'));
+  if (notPdf.length) msgs.push('PDFではないため追加できませんでした：' + notPdf.join('、'));
+  if (failed.length) msgs.push('アップロードに失敗しました。通信状態を確かめて、もう一度追加してください：' + failed.join('、'));
+  setDocMsg(msgs.join('\n'));
+}
+async function deleteOtherDoc(id) {
   if (!confirm('この資料を削除しますか？')) return;
+  const target = (D.otherDocs||[]).find(d => d.id === id);
   D.otherDocs = (D.otherDocs||[]).filter(d => d.id !== id);
   persist(); renderOtherDocs();
+  if (!target || !target.path) return;
+  // Storage の削除に失敗しても一覧からは消す（残ったファイルはログで追えるようにする）
+  if (!window.FS || typeof window.FS.fsDeleteFile !== 'function') {
+    console.warn('[docs] オフラインのため Storage のPDFを削除できませんでした:', target.path);
+    return;
+  }
+  try { await window.FS.fsDeleteFile(target.path); }
+  catch (e) { console.warn('[docs] Storage のPDF削除に失敗（一覧からは削除済み）:', target.path, e); }
+}
+function changeOtherDocFy(id, fy) {
+  const d = (D.otherDocs||[]).find(x => x.id === id);
+  const y = parseInt(fy, 10);
+  if (!d || !Number.isInteger(y)) return;
+  d.fy = y;
+  persist(); renderOtherDocs();
+  showToast('✓ ' + y + '年度に移しました');
+}
+function selectDocsFy(fy) {
+  docsFyView = parseInt(fy, 10);
+  renderOtherDocs();
 }
 function renameOtherDoc(id, el) {
   const doc = (D.otherDocs||[]).find(d => d.id === id);
-  if (doc) { doc.name = el.value || doc.name; persist(); }
+  if (doc) { doc.name = el.value.trim() || doc.name; el.value = doc.name; persist(); }
 }
 function fmtDocSize(bytes) {
   if (!bytes) return '';
   if (bytes < 1024*1024) return (bytes/1024).toFixed(0) + 'KB';
   return (bytes/1024/1024).toFixed(1) + 'MB';
 }
+// "YYYY-MM-DD" → 「12月3日」
+function fmtDocDate(dateStr) {
+  const m = /^\d{4}-(\d{2})-(\d{2})/.exec(String(dateStr || ''));
+  return m ? parseInt(m[1], 10) + '月' + parseInt(m[2], 10) + '日' : '';
+}
+// 年度の選択肢（今年度+1 から、データのある最も古い年度と 今年度-5 の古いほうまで）
+function docFyOptions(dataFys, cur) {
+  const oldest = Math.min(cur - 5, ...dataFys);
+  const out = [];
+  for (let y = cur + 1; y >= oldest; y--) out.push(y);
+  return out;
+}
 function renderOtherDocs() {
   const wrap = document.getElementById('other-docs-list');
   if (!wrap) return;
   const docs = D.otherDocs || [];
-  if (!docs.length) {
-    wrap.innerHTML = '<div style="font-size:14px;color:var(--sub);text-align:center;padding:20px">保管されている資料はありません</div>';
+  const cur = currentFiscalYear();
+  const counts = {};
+  docs.forEach(d => { const fy = otherDocFy(d); counts[fy] = (counts[fy] || 0) + 1; });
+  const dataFys = Object.keys(counts).map(Number);
+  // タブは今年度とデータのある年度を新しい順に
+  const tabFys = Array.from(new Set([cur, ...dataFys])).sort((a, b) => b - a);
+  if (!tabFys.includes(docsFyView)) docsFyView = cur;
+  const view = docsFyView;
+  const fyOpts = docFyOptions(dataFys, cur);
+  const optsHtml = selected => fyOpts.map(y =>
+    `<option value="${y}"${y === selected ? ' selected' : ''}>${planEsc(fiscalYearLabel(y))}</option>`).join('');
+
+  // 登録用の年度（選び直した値は描き直しても残す）
+  const sel = document.getElementById('doc-fy-select');
+  if (sel) {
+    const prev = parseInt(sel.value, 10);
+    sel.innerHTML = optsHtml(fyOpts.includes(prev) ? prev : cur);
+  }
+
+  const tabs = document.getElementById('doc-fy-tabs');
+  if (tabs) {
+    tabs.innerHTML = tabFys.map(y => {
+      const on = y === view;
+      return `<button type="button" role="tab" class="doc-fy-tab${on ? ' is-active' : ''}" data-fy="${y}"`
+        + ` aria-selected="${on}" aria-controls="other-docs-list" onclick="selectDocsFy(${y})">`
+        + `${y}年度 <span class="doc-fy-count">${counts[y] || 0}</span></button>`;
+    }).join('');
+  }
+  const range = document.getElementById('doc-fy-range');
+  if (range) range.textContent = fiscalYearRangeText(view);
+
+  // 選んだ年度の資料を、登録日の新しい順（同じ日は後から登録した順）に
+  const list = docs.map((d, i) => ({ d, i }))
+    .filter(x => otherDocFy(x.d) === view)
+    .sort((a, b) => String(b.d.date || '').localeCompare(String(a.d.date || '')) || b.i - a.i)
+    .map(x => x.d);
+  if (!list.length) {
+    wrap.innerHTML = '<p class="doc-empty">この年度の資料はありません</p>';
     return;
   }
-  wrap.innerHTML = docs.slice().reverse().map(d => `
-    <div style="display:flex;align-items:center;gap:10px;background:rgba(0,0,0,.04);border:1px solid rgba(0,0,0,.06);border-radius:8px;padding:10px 14px;">
-      <span style="font-size:20px">📄</span>
-      <input value="${(d.name||'').replace(/"/g,'&quot;')}" onchange="renameOtherDoc('${d.id}',this)"
-        style="flex:1;min-width:0;background:transparent;border:none;color:#14181F;font-size:14px;font-family:inherit;border-bottom:1px solid transparent;"
-        onfocus="this.style.borderBottomColor='rgba(0,0,0,.14)'" onblur="this.style.borderBottomColor='transparent'">
-      <span style="font-size:11px;color:var(--sub);white-space:nowrap;">${d.date||''}　${fmtDocSize(d.size)}</span>
-      <a href="${d.pdfData}" download="${(d.name||'document')}.pdf"
-        style="background:rgba(0,0,0,.06);border:1px solid rgba(0,0,0,.12);color:#14181F;font-size:12px;padding:5px 12px;border-radius:6px;text-decoration:none;white-space:nowrap;">⬇ 開く</a>
-      <button onclick="deleteOtherDoc('${d.id}')" class="btn-del" style="font-size:12px;padding:5px 10px;white-space:nowrap;">削除</button>
-    </div>
-  `).join('');
+  wrap.innerHTML = list.map(d => {
+    // 読み込み直す前の古いデータは pdfData（data URL）で開ける
+    const href = d.url || d.pdfData || '';
+    const size = fmtDocSize(d.size);
+    const meta = fmtDocDate(d.date) + ' 登録' + (size ? '・' + size : '');
+    const dl = d.url ? '' : ` download="${planEsc((d.name || 'document') + '.pdf')}"`;
+    const open = href
+      ? `<a class="doc-open" href="${planEsc(href)}"${dl} target="_blank" rel="noopener">開く</a>`
+      : '';
+    const missing = href ? '' : `
+        <div class="doc-row-warn">
+          ${chip('warn', 'ファイル未保存・再登録してください')}
+          <p class="doc-row-note">v178以前に登録した資料は、PDF本体が残っていません。同じPDFを追加し直してから、この行を削除してください。</p>
+        </div>`;
+    return `
+    <div class="doc-row${href ? '' : ' is-missing'}" data-id="${planEsc(d.id)}">
+      <div class="doc-row-main">
+        <input class="doc-name-input" value="${planEsc(d.name || '')}" aria-label="資料の名前"
+          onchange="renameOtherDoc(this.closest('.doc-row').dataset.id, this)">
+        <div class="doc-row-meta">${planEsc(meta)}</div>${missing}
+      </div>
+      <div class="doc-row-actions">
+        ${open}
+        <select class="doc-row-fy" aria-label="年度を変更"
+          onchange="changeOtherDocFy(this.closest('.doc-row').dataset.id, this.value)">${optsHtml(otherDocFy(d))}</select>
+        <button type="button" class="btn-del" onclick="deleteOtherDoc(this.closest('.doc-row').dataset.id)">削除</button>
+      </div>
+    </div>`;
+  }).join('');
 }
 
 
