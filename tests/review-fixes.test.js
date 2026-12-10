@@ -144,3 +144,18 @@ describe('安全巡視の表示のエスケープ', () => {
     expect(slide.textContent).toContain('<img src=x>')
   })
 })
+
+describe('設備の点検項目の表示のエスケープ', () => {
+  it('設備点検カード・月次点検カードの点検項目に HTML が含まれていてもタグとして解釈しない', () => {
+    app = loadApp()
+    const { win, doc } = app
+    const D = win.eval('D')
+    D.inspections = [{ name: 'プレス機', icon: '', prev: '2026-10-01', next: '2026-11-01', status: 'ok',
+      checkpoints: ['<img src=x1>'], monthlyCheckpoints: ['<img src=x2>'] }]
+    win.renderDisplay()
+    win.renderMonthlyInsp()
+    expect(doc.querySelector('img[src="x1"], img[src="x2"]')).toBe(null)
+    expect(doc.getElementById('d-insp').textContent).toContain('<img src=x1>')
+    expect(doc.getElementById('d-monthly-insp').textContent).toContain('<img src=x2>')
+  })
+})

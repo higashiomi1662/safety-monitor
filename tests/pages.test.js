@@ -261,10 +261,11 @@ describe('年間安全衛生計画ページ', () => {
 
 // ===================== ヒヤリハット分析 =====================
 describe('ヒヤリハット分析ページ', () => {
+  // 記録タブに出るのは承認済みだけ（件数は今年度で数えるので、発生日時も今年度にする）
   const reports = [
-    { id: 'a', loc: '第一工場', type: '挟まれ', dept: '製造部' },
-    { id: 'b', loc: '第二倉庫', type: '転倒', dept: '製造部' },
-    { id: 'c', loc: '事務所', type: '挟まれ', dept: '品質管理室' },
+    { id: 'a', loc: '第一工場', type: '挟まれ', dept: '製造部', status: 'approved', dt: '2026-10-01T09:00' },
+    { id: 'b', loc: '第二倉庫', type: '転倒', dept: '製造部', status: 'approved', dt: '2026-10-02T09:00' },
+    { id: 'c', loc: '事務所', type: '挟まれ', dept: '品質管理室', status: 'approved', dt: '2026-10-03T09:00' },
   ]
   const bars = (doc, id) =>
     [...doc.querySelectorAll(`#${id} .hbar`)].map((b) => [
@@ -274,7 +275,7 @@ describe('ヒヤリハット分析ページ', () => {
     ])
 
   it('報告3件から HTML の横棒グラフを作る（棒の数と値が一致）', () => {
-    app = loadApp({ localStorage: { nm_reports: JSON.stringify(reports) } })
+    app = loadApp({ now: '2026-10-16T03:00:00Z', localStorage: { nm_reports: JSON.stringify(reports) } })
     const { win, doc } = app
     win.renderNMAnalysis()
     expect(doc.querySelectorAll('#slide-nm-analysis canvas').length).toBe(0)
@@ -372,7 +373,7 @@ describe('設備点検の状況ページ', () => {
     expect(cards[0].querySelector('.ic-action')).toBeNull()
     const btn = cards[2].querySelector('.ic-action')
     expect(btn.textContent).toBe('点検する')
-    expect(btn.getAttribute('onclick')).toBe("openInspSelect('daily')")
+    expect(btn.getAttribute('onclick')).toBe("openInspFor(2,'daily')")
     // 危険の意味で青（--accent）や黄（--gold）を使わない
     expect(doc.getElementById('d-insp').innerHTML).not.toMatch(/var\(--accent\)|var\(--gold\)|#128A3E/)
   })
@@ -395,7 +396,7 @@ describe('始業前点検ページ', () => {
     const items = [...doc.querySelectorAll('#d-daily-list .daily-item')]
     expect(items.map(chipOf)).toEqual(['tone-ok:実施済', 'tone-danger:異常あり', 'tone-neutral:未実施'])
     expect(items[2].querySelector('.daily-item-meta').textContent).toBe('最終点検 10月15日')
-    expect(items[2].querySelector('.ic-action').getAttribute('onclick')).toBe("openInspSelect('daily')")
+    expect(items[2].querySelector('.ic-action').getAttribute('onclick')).toBe("openInspFor(2,'daily')")
     expect(items[0].querySelector('.ic-action')).toBeNull()
     expect(doc.getElementById('d-daily-abn').style.color).toBe('var(--c-danger)')
     expect(doc.getElementById('d-daily-done').style.color).toBe('var(--c-ok)')
@@ -415,7 +416,7 @@ describe('月次点検ページ', () => {
     const cards = [...doc.querySelectorAll('#d-monthly-insp .mi-card')]
     expect(cards.map(chipOf)).toEqual(['tone-ok:実施済', 'tone-danger:異常あり', 'tone-neutral:未実施'])
     expect(cards[0].querySelector('.mi-meta').textContent).toBe('最終点検 10月5日・山田 太郎（製造部）')
-    expect(cards[2].querySelector('.ic-action').getAttribute('onclick')).toBe("openInspSelect('monthly')")
+    expect(cards[2].querySelector('.ic-action').getAttribute('onclick')).toBe("openInspFor(2,'monthly')")
     expect(cards[0].querySelector('.ic-action')).toBeNull()
     expect(win.renderMonthlyInsp.toString()).not.toMatch(/#128A3E|#B45309|#0B63CE/)
     expect(doc.getElementById('d-monthly-insp').innerHTML).not.toMatch(SMALL_FONT)
