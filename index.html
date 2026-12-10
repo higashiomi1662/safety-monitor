@@ -6310,7 +6310,7 @@ function renderDisplay() {
   const sLabel={ok:T('ok'),warn:T('warn'),due:T('due')};
   document.getElementById('d-insp').innerHTML=
     D.inspections.map((p,i)=>{
-      const cps = (p.checkpoints||[]).map(cp=>`<div class="ic-cp">・${cp}</div>`).join('');
+      const cps = (p.checkpoints||[]).map(cp=>`<div class="ic-cp">・${planEsc(cp)}</div>`).join('');
       const hasAbnormal = p.status!=='ok';
       // 法令点検バッジ
       const lrec2 = (D.legalInsp||[])
@@ -7670,7 +7670,7 @@ function renderMonthlyInsp() {
       const st = cpStates[ci] || 'none';
       return `<div class="mi-cp-item">
         <div class="mi-cp-dot ${st}"></div>
-        <span>${cp}</span>
+        <span>${planEsc(cp)}</span>
       </div>`;
     }).join('');
 
