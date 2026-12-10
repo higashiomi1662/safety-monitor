@@ -907,9 +907,9 @@ body.mode-kiosk #pbar { display:block; position:fixed; bottom:64px; left:0; heig
     import { initializeApp }
       from "https://www.gstatic.com/firebasejs/11.0.0/firebase-app.js";
     import { getFirestore, doc, getDoc, setDoc,
-             collection, addDoc, getDocs, deleteDoc }
+             collection, addDoc, getDocs, deleteDoc, updateDoc }
       from "https://www.gstatic.com/firebasejs/11.0.0/firebase-firestore.js";
-    import { getStorage, ref as sRef, uploadString,
+    import { getStorage, ref as sRef, uploadString, uploadBytes,
              getDownloadURL, deleteObject }
       from "https://www.gstatic.com/firebasejs/11.0.0/firebase-storage.js";
 
@@ -962,6 +962,23 @@ body.mode-kiosk #pbar { display:block; position:fixed; bottom:64px; left:0; heig
       catch(e) { console.warn('[FS] deleteNM error:', e); }
     }
 
+    // 承認状態・グッドなどの部分更新（失敗は呼び出し側で元に戻すため例外を投げる）
+    async function fsUpdateNMReport(fsId, patch) {
+      await updateDoc(doc(db, 'nmReports', fsId), patch);
+    }
+
+    // ── 安全資料PDF（Cloud Storage）──
+    // otherDocs/{id}.pdf に保存し、閲覧URLと保存パスを返す（失敗は例外）
+    async function fsUploadDoc(file, id) {
+      const path = 'otherDocs/' + id + '.pdf';
+      const r = sRef(storage, path);
+      await uploadBytes(r, file, { contentType: 'application/pdf' });
+      return { url: await getDownloadURL(r), path };
+    }
+    async function fsDeleteFile(path) {
+      await deleteObject(sRef(storage, path));
+    }
+
     // ── ヒヤリハット写真（Cloud Storage）──
     // dataUrl(base64) を nmPhotos/ 配下に保存し、閲覧用の公開URLを返す
     async function fsUploadPhoto(dataUrl, idx) {
@@ -995,7 +1012,8 @@ body.mode-kiosk #pbar { display:block; position:fixed; bottom:64px; left:0; heig
     // グローバルに公開
     window.FS = { fsLoad, fsSave, fsGetNMReports, fsAddNMReport,
                   fsDeleteNMReport, fsGetMcCheck, fsSaveMcCheck,
-                  fsUploadPhoto, fsDeletePhotos };
+                  fsUploadPhoto, fsDeletePhotos,
+                  fsUpdateNMReport, fsUploadDoc, fsDeleteFile };
     window.FS_READY = true;
     document.dispatchEvent(new Event('fs-ready'));
     console.log('[FS] Firebase 接続完了');
