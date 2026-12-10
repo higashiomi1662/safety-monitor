@@ -349,3 +349,12 @@ describe('削除', () => {
     expect(win.D.otherDocs.length).toBe(0)
   })
 })
+
+describe('開くリンクの安全性', () => {
+  it('url が https: / data:application/pdf 以外（javascript: など）なら開くリンクを出さない', () => {
+    startApp({ otherDocs: [{ id: 'bad', name: '危険', date: '2026-12-03', size: 1, fy: 2026, url: 'javascript:alert(1)', path: 'otherDocs/bad.pdf' }] })
+    const { doc } = app
+    expect(doc.querySelector('#other-docs-list a.doc-open')).toBe(null)
+    expect(doc.getElementById('other-docs-list').innerHTML).not.toContain('javascript:')
+  })
+})

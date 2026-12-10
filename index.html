@@ -978,7 +978,7 @@ body.mode-kiosk #pbar { display:block; position:fixed; bottom:64px; left:0; heig
         snap.forEach(d => arr.push({ _fsId: d.id, ...d.data() }));
         arr.sort((a,b) => (b.submittedAt||'').localeCompare(a.submittedAt||''));
         return arr;
-      } catch(e) { console.warn('[FS] getNM error:', e); return []; }
+      } catch(e) { console.warn('[FS] getNM error:', e); return null; } // 失敗は空配列と区別する
     }
     async function fsAddNMReport(report) {
       try {
@@ -989,9 +989,9 @@ body.mode-kiosk #pbar { display:block; position:fixed; bottom:64px; left:0; heig
         return ref.id;
       } catch(e) { console.warn('[FS] addNM error:', e); return null; }
     }
+    // 失敗は呼び出し側で知らせるため例外を投げる
     async function fsDeleteNMReport(fsId) {
-      try { await deleteDoc(doc(db, 'nmReports', fsId)); }
-      catch(e) { console.warn('[FS] deleteNM error:', e); }
+      await deleteDoc(doc(db, 'nmReports', fsId));
     }
 
     // 承認状態・グッドなどの部分更新（失敗は呼び出し側で元に戻すため例外を投げる）
@@ -8247,7 +8247,7 @@ function renderOtherDocs() {
   }
   wrap.innerHTML = list.map(d => {
     // 読み込み直す前の古いデータは pdfData（data URL）で開ける
-    const href = d.url || d.pdfData || '';
+    const href = [d.url, d.pdfData].find(u => isSafeUrl(u, 'data:application/pdf')) || '';
     const size = fmtDocSize(d.size);
     const meta = fmtDocDate(d.date) + ' 登録' + (size ? '・' + size : '');
     const dl = d.url ? '' : ` download="${planEsc((d.name || 'document') + '.pdf')}"`;
@@ -8878,7 +8878,11 @@ function saveNMReports(arr) {
 // 報告を指すキー（Firestore の ID、未同期なら送信日時）
 function nmKey(r) { return r ? (r._fsId || r.submittedAt) : undefined; }
 // status が無い（承認の仕組みより前の）報告は承認待ちとして扱う
-function nmStatus(r) { return (r && r.status) || 'pending'; }
+// 想定外の値も承認待ちにそろえる（どのタブにも出ない報告を作らない）
+function nmStatus(r) {
+  const st = r && r.status;
+  return st === 'approved' || st === 'returned' ? st : 'pending';
+}
 function _nmNewestFirst(a, b) { return (b.submittedAt || b.dt || '').localeCompare(a.submittedAt || a.dt || ''); }
 // 承認済みだけを新しい順で返す（記録タブで公開するのはこれだけ）
 function approvedNMReports() {
@@ -8887,6 +8891,16 @@ function approvedNMReports() {
 function _nmRerender() {
   renderNMReports();
   renderNMAnalysis();
+  // 無災害記録の件数比較と記録タブの件数も承認済みの件数なので、合わせて描き直す
+  if (typeof renderRecordsHub === 'function') renderRecordsHub();
+}
+// Firestore の更新がこの時間内に終わらなければ失敗とみなす（オフラインでは updateDoc が終わらないため）
+const NM_UPDATE_TIMEOUT_MS = 10000;
+function _nmWithTimeout(promise) {
+  return Promise.race([
+    promise,
+    new Promise((_, reject) => setTimeout(() => reject(new Error('timeout')), NM_UPDATE_TIMEOUT_MS)),
+  ]);
 }
 // 報告に部分更新をかける。先に端末を更新して再描画し、Firestore に失敗したものは元に戻す
 // items: [{ key, patch }]
@@ -8904,8 +8918,11 @@ async function _nmApplyPatches(items) {
   if (!done.length) return false;
   saveNMReports(arr);
   _nmRerender();
-  if (!window.FS || typeof window.FS.fsUpdateNMReport !== 'function') return true; // オフライン：端末内だけ
-  const results = await Promise.allSettled(done.map(d => window.FS.fsUpdateNMReport(d.fsId, d.patch)));
+  if (!window.FS || typeof window.FS.fsUpdateNMReport !== 'function') {
+    showToast('⚠ クラウドに接続していないため、この端末だけに保存しました');
+    return true;
+  }
+  const results = await Promise.allSettled(done.map(d => _nmWithTimeout(window.FS.fsUpdateNMReport(d.fsId, d.patch))));
   const failed = done.filter((d, i) => results[i].status === 'rejected');
   if (failed.length) {
     results.forEach(res => { if (res.status === 'rejected') console.warn('[FS] updateNM error:', res.reason); });
@@ -8959,17 +8976,26 @@ function _nmPhotoSrcs(r) {
   if (r.photoUrls && r.photoUrls.length) return r.photoUrls;
   return r.photos || [];
 }
+// 表示してよい URL か（javascript: などを src や href に入れない）
+function isSafeUrl(u, dataPrefix) {
+  if (typeof u !== 'string') return false;
+  return /^https:\/\//i.test(u) || (!!dataPrefix && u.toLowerCase().startsWith(dataPrefix));
+}
 function _nmPhotoHtml(r) {
-  const ph = _nmPhotoSrcs(r);
+  const ph = _nmPhotoSrcs(r).filter(u => isSafeUrl(u, 'data:image/'));
   if (!ph.length) return '';
   return '<div class="report-photos">' +
     ph.map(p => '<img src="' + planEsc(p) + '" alt="報告写真" onclick="window.open(this.src)">').join('') +
     '</div>';
 }
 // Firestore から最新を取得してキャッシュ＆再描画
+var _nmRefreshSeq = 0; // あとから届いた古い取得結果を捨てるための番号
 function refreshNMReports() {
   if (!window.FS) return;
+  const seq = ++_nmRefreshSeq;
   window.FS.fsGetNMReports().then(arr => {
+    if (seq !== _nmRefreshSeq) return; // もっと新しい取得がある
+    if (!Array.isArray(arr)) return;   // 取得に失敗した：端末の報告を消さない
     _nmCache = arr;
     try { localStorage.setItem('nm_reports', JSON.stringify(arr)); } catch(e){ console.warn('[NM] 端末への保存に失敗しました', e); }
     _nmRerender();
@@ -8982,9 +9008,16 @@ function deleteReport(key) {
   if (i < 0) return;
   const target = r[i];
   if (!confirm('この報告を削除しますか？')) return;
-  if (window.FS) {
-    if (target.photoUrls && target.photoUrls.length && window.FS.fsDeletePhotos) window.FS.fsDeletePhotos(target.photoUrls);
-    if (target._fsId) window.FS.fsDeleteNMReport(target._fsId).then(() => refreshNMReports());
+  if (window.FS && target._fsId) {
+    // 報告を消せてから写真を消す（先に写真だけ消えた報告が残らないように）
+    Promise.resolve(window.FS.fsDeleteNMReport(target._fsId)).then(() => {
+      if (target.photoUrls && target.photoUrls.length && window.FS.fsDeletePhotos) window.FS.fsDeletePhotos(target.photoUrls);
+      refreshNMReports();
+    }).catch(e => {
+      console.warn('[FS] deleteNM error:', e);
+      showToast('⚠ 削除できませんでした。通信を確認して、もう一度お試しください');
+      refreshNMReports();
+    });
   }
   r.splice(i, 1); saveNMReports(r); _nmRerender();
 }
@@ -8992,9 +9025,17 @@ function clearReports() {
   if (!confirm('全件削除しますか？')) return;
   const r = getNMReports();
   if (window.FS) {
-    r.forEach(x => { if (x.photoUrls && x.photoUrls.length && window.FS.fsDeletePhotos) window.FS.fsDeletePhotos(x.photoUrls); });
     Promise.all(r.filter(x => x._fsId).map(x => window.FS.fsDeleteNMReport(x._fsId)))
-      .then(() => { saveNMReports([]); _nmRerender(); });
+      .then(() => {
+        // 報告を消せてから写真を消す
+        r.forEach(x => { if (x.photoUrls && x.photoUrls.length && window.FS.fsDeletePhotos) window.FS.fsDeletePhotos(x.photoUrls); });
+        saveNMReports([]); _nmRerender();
+      })
+      .catch(e => {
+        console.warn('[FS] clearNM error:', e);
+        showToast('⚠ 一部の報告を削除できませんでした。通信を確認して、もう一度お試しください');
+        refreshNMReports();
+      });
   } else { saveNMReports([]); _nmRerender(); }
 }
 
@@ -9621,8 +9662,7 @@ document.getElementById('nm-modal').addEventListener('click',e=>{
 
 // 年度（4月始まり）の開始日 'YYYY-04-01' を返す（ヒヤリハット用の小さな関数）
 function nmFiscalYearStart(d = new Date()) {
-  const y = d.getMonth() >= 3 ? d.getFullYear() : d.getFullYear() - 1;
-  return y + '-04-01';
+  return fiscalYearOf(localDateStr(d)) + '-04-01';
 }
 // 報告の日付（発生日時を優先し、無ければ受付日時を端末の日付にする）
 function _nmDateStr(r) {
@@ -9633,7 +9673,7 @@ function _nmDateStr(r) {
 // 記録タブの「承認済みの報告」一覧（報告者名は出さず、部門までにする）
 function _nmApprovedItemHtml(r) {
   const meta = [
-    planEsc((r.dt || '—').replace('T', ' ')),
+    planEsc(String(r.dt || '—').replace('T', ' ')),
     '📍 ' + planEsc(r.loc || '場所未記入'),
     planEsc(r.type || '種類未選択'),
     '🏢 ' + planEsc(r.dept || '部門未記入'),

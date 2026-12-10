@@ -388,3 +388,86 @@ describe('CSV と月次チェック', () => {
     expect(win.autoCheckMonth(9).ヒヤリハット入力済).toBe(false)
   })
 })
+
+describe('コードレビューの指摘（通信まわり・安全性）', () => {
+  it('Firestore の更新が時間内に終わらなければ（オフライン）、元に戻して知らせる', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout'] })
+    try {
+      app = load({ beforeParse: fakeFS({ fsUpdateNMReport: () => new Promise(() => {}) }) })
+      const { win } = app
+      const p = win.setNMStatus('f3', 'approved')
+      expect(find(win, 'f3').status).toBe('approved')
+      await vi.advanceTimersByTimeAsync(win.eval('NM_UPDATE_TIMEOUT_MS') + 10)
+      expect(await p).toBe(false)
+      expect(find(win, 'f3').status).toBe('pending')
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('一覧の取得に失敗（null）したときは、端末の報告を消さない', async () => {
+    app = load({ beforeParse: fakeFS({ fsGetNMReports: () => Promise.resolve(null) }) })
+    const { win } = app
+    const before = win.getNMReports().length
+    win.refreshNMReports()
+    await flush()
+    await flush()
+    expect(win.getNMReports().length).toBe(before)
+    expect(stored(win).length).toBe(before)
+  })
+
+  it('あとから届いた古い取得結果で、新しい取得結果を上書きしない', async () => {
+    const resolvers = []
+    app = load({ beforeParse: fakeFS({ fsGetNMReports: () => new Promise((r) => resolvers.push(r)) }) })
+    const { win } = app
+    resolvers.length = 0
+    win.refreshNMReports()
+    win.refreshNMReports()
+    resolvers[1]([{ _fsId: 'new', submittedAt: '2026-12-10T00:00:00.000Z', desc: '新しい', status: 'pending' }])
+    await flush()
+    resolvers[0]([{ _fsId: 'old', submittedAt: '2026-12-01T00:00:00.000Z', desc: '古い', status: 'pending' }])
+    await flush()
+    expect(win.getNMReports().map((r) => r._fsId)).toEqual(['new'])
+  })
+
+  it('想定外の status は承認待ちとして扱い、受信箱に出す', () => {
+    app = load({ reports: [{ _fsId: 'x1', submittedAt: '2026-12-01T00:00:00.000Z', desc: '変な状態', status: 'weird' }] })
+    const { win, doc } = app
+    expect(win.nmStatus({ status: 'weird' })).toBe('pending')
+    win.renderNMReports()
+    expect(cardOf(doc, 'x1')).toBeTruthy()
+  })
+
+  it('写真の URL が https: / data:image 以外なら表示しない（javascript: など）', () => {
+    app = load()
+    const { win } = app
+    const html = win._nmPhotoHtml({ photoUrls: ['javascript:alert(1)', 'https://example.test/a.jpg'] })
+    expect(html).not.toContain('javascript:')
+    expect(html).toContain('https://example.test/a.jpg')
+    expect(win._nmPhotoHtml({ photos: ['data:image/jpeg;base64,AAAA'] })).toContain('data:image/jpeg')
+  })
+
+  it('dt が文字列でなくても記録タブの一覧を描ける', () => {
+    app = load({ reports: [{ _fsId: 'n1', submittedAt: '2026-12-01T00:00:00.000Z', dt: 20261201, desc: '数値の日時', status: 'approved' }] })
+    const { win, doc } = app
+    expect(() => win.renderNMAnalysis()).not.toThrow()
+    expect(doc.getElementById('nm-approved-list').textContent).toContain('数値の日時')
+  })
+
+  it('削除は Firestore の報告を消せてから写真を消す', async () => {
+    const order = []
+    app = load({
+      reports: [{ _fsId: 'd1', submittedAt: '2026-12-01T00:00:00.000Z', desc: '写真つき', photoUrls: ['https://example.test/p.jpg'], status: 'pending' }],
+      beforeParse: fakeFS({
+        fsDeleteNMReport: () => { order.push('doc'); return Promise.resolve() },
+        fsDeletePhotos: () => { order.push('photo') },
+      }),
+    })
+    const { win } = app
+    win.confirm = () => true
+    win.deleteReport('d1')
+    await flush()
+    await flush()
+    expect(order).toEqual(['doc', 'photo'])
+  })
+})
