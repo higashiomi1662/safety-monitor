@@ -1,7 +1,7 @@
 // 安全衛生モニター Service Worker
 // 方針：常にサーバーの最新版を優先（network-first）。オフライン時だけキャッシュを使う。
 // 新しい版を公開するときは index.html の APP_VERSION と version.json、ここの VERSION をそろえて上げる。
-const VERSION = 'v179'
+const VERSION = 'v180'
 const CACHE_NAME = 'safety-monitor-' + VERSION
 
 self.addEventListener('install', () => {

@@ -939,7 +939,8 @@ body.mode-kiosk #pbar { display:block; position:fixed; bottom:64px; left:0; heig
     import { initializeApp }
       from "https://www.gstatic.com/firebasejs/11.0.0/firebase-app.js";
     import { getFirestore, doc, getDoc, setDoc,
-             collection, addDoc, getDocs, deleteDoc, updateDoc }
+             collection, addDoc, getDocs, getDocsFromServer, deleteDoc, updateDoc,
+             query, where, arrayUnion }
       from "https://www.gstatic.com/firebasejs/11.0.0/firebase-firestore.js";
     import { getStorage, ref as sRef, uploadString, uploadBytes,
              getDownloadURL, deleteObject }
@@ -1011,13 +1012,13 @@ body.mode-kiosk #pbar { display:block; position:fixed; bottom:64px; left:0; heig
       await deleteObject(sRef(storage, path));
     }
 
-    // ── ヒヤリハット写真（Cloud Storage）──
-    // dataUrl(base64) を nmPhotos/ 配下に保存し、閲覧用の公開URLを返す
-    async function fsUploadPhoto(dataUrl, idx) {
+    // ── 写真（Cloud Storage）──
+    // dataUrl(base64) を folder（nmPhotos / inspPhotos / patrolPhotos）に保存し、閲覧用の公開URLを返す
+    async function fsUploadPhoto(dataUrl, idx, folder = 'nmPhotos') {
       try {
-        const name = 'nm_' + Date.now() + '_' + idx + '_' +
+        const name = folder.replace('Photos', '') + '_' + Date.now() + '_' + idx + '_' +
                      Math.random().toString(36).slice(2, 8) + '.jpg';
-        const r = sRef(storage, 'nmPhotos/' + name);
+        const r = sRef(storage, folder + '/' + name);
         await uploadString(r, dataUrl, 'data_url');
         return await getDownloadURL(r);
       } catch(e) { console.warn('[FS] photo upload error:', e); return null; }
@@ -1027,6 +1028,30 @@ body.mode-kiosk #pbar { display:block; position:fixed; bottom:64px; left:0; heig
         try { await deleteObject(sRef(storage, u)); }
         catch(e) { console.warn('[FS] photo delete error:', e); }
       }
+    }
+
+    // ── 点検記録（1件1文書。失敗は呼び出し側で扱うため例外を投げる）──
+    // 写真は足すだけにする（送り直したとき、別の端末で足された写真を消さない）
+    async function fsSaveInspRecord(id, record) {
+      await setDoc(doc(db, 'inspectionRecords', id),
+        { ...record, photoUrls: arrayUnion(...record.photoUrls) }, { merge: true });
+    }
+    async function fsGetInspRecord(id) {
+      const snap = await getDoc(doc(db, 'inspectionRecords', id));
+      return snap.exists() ? { ...snap.data(), id } : null;
+    }
+    // 写真を足す。base があれば（旧形式の履歴）記録の写しも一緒に作る
+    async function fsAddInspRecordPhotos(id, urls, base) {
+      await setDoc(doc(db, 'inspectionRecords', id),
+        { ...(base || {}), photoUrls: arrayUnion(...urls), updatedAt: new Date().toISOString() }, { merge: true });
+    }
+    // オフラインのキャッシュを「0件」と取り違えないよう、必ずサーバーから読む
+    async function fsGetInspRecords({ yearMonth, abnormalOnly } = {}) {
+      const conds = [];
+      if (yearMonth) conds.push(where('yearMonth', '==', yearMonth));
+      if (abnormalOnly) conds.push(where('overallStatus', '==', '異常あり'));
+      const snap = await getDocsFromServer(query(collection(db, 'inspectionRecords'), ...conds));
+      return snap.docs.map(d => ({ ...d.data(), id: d.id }));
     }
 
     // ── 月次確認チェック ──
@@ -1045,7 +1070,8 @@ body.mode-kiosk #pbar { display:block; position:fixed; bottom:64px; left:0; heig
     window.FS = { fsLoad, fsSave, fsGetNMReports, fsAddNMReport,
                   fsDeleteNMReport, fsGetMcCheck, fsSaveMcCheck,
                   fsUploadPhoto, fsDeletePhotos,
-                  fsUpdateNMReport, fsUploadDoc, fsDeleteFile };
+                  fsUpdateNMReport, fsUploadDoc, fsDeleteFile,
+                  fsSaveInspRecord, fsGetInspRecord, fsAddInspRecordPhotos, fsGetInspRecords };
     window.FS_READY = true;
     document.dispatchEvent(new Event('fs-ready'));
     console.log('[FS] Firebase 接続完了');
@@ -2879,6 +2905,115 @@ body.sheet-open{ overflow:hidden; }
 /* 開いたときに見出しへ移すフォーカスは枠を出さない（キーボード操作の枠は残す） */
 [tabindex="-1"]:focus:not(:focus-visible){ outline:none; }
 h2[tabindex="-1"]:focus{ outline:none; }
+
+/* ---------- 写真の並びと拡大表示（v180〜） ---------- */
+.photo-count{ font-size:var(--fs-sm); color:var(--c-sub); }
+.ph-grid{ display:flex; flex-wrap:wrap; gap:var(--sp-2); }
+.ph-btn{ width:96px; height:96px; padding:0; border:1px solid var(--c-line); border-radius:var(--r-sm); overflow:hidden; background:var(--c-neutral-bg); cursor:zoom-in; }
+.ph-btn img, .ic-photo-thumb .ph-btn img{ display:block; width:100%; height:100%; max-height:none; object-fit:cover; border:0; border-radius:0; }
+.ph-btn:focus-visible{ outline:3px solid var(--c-info); outline-offset:2px; }
+.ic-photo-thumb .ph-grid{ position:relative; z-index:1; pointer-events:none; }
+.ic-photo-thumb .ph-btn{ width:64px; height:64px; pointer-events:auto; }
+#insp-record-modal .ph-grid{ display:grid; grid-template-columns:repeat(2, minmax(0, 1fr)); }
+#insp-record-modal .ph-btn{ width:100%; height:auto; aspect-ratio:4 / 3; }
+.sheet .pv-panel{ max-width:none; height:100%; height:100dvh; max-height:none; border-radius:0; background:#16202A; color:#fff; overflow:hidden; }
+.pv-bar{ flex:none; display:flex; align-items:center; justify-content:space-between; gap:var(--sp-3); padding:var(--sp-3) var(--sp-4); }
+.pv-title{ margin:0; font-size:var(--fs-md); color:#fff; }
+.pv-title:focus{ outline:none; }
+.pv-bar #pv-count{ flex:1; }
+.pv-stage{ flex:1; min-height:0; display:flex; align-items:center; justify-content:center; }
+.pv-stage img{ max-width:100%; max-height:100%; object-fit:contain; }
+.pv-btn{ width:52px; height:52px; border:0; border-radius:50%; background:rgba(255,255,255,.18); color:#fff; display:flex; align-items:center; justify-content:center; cursor:pointer; }
+.pv-btn:disabled{ opacity:.35; cursor:default; }
+.pv-btn:focus-visible{ outline:3px solid #fff; outline-offset:2px; }
+
+/* ---------- 点検記録の詳細 ---------- */
+.ir-head{ display:flex; align-items:flex-start; justify-content:space-between; gap:var(--sp-2); }
+.ir-head strong{ display:block; font-size:18px; }
+.ir-head span:not(.chip){ font-size:var(--fs-sm); color:var(--c-sub); }
+.ir-comment{ display:flex; flex-direction:column; gap:4px; padding:var(--sp-3); border:1px solid var(--c-danger-line); border-radius:var(--r-md); background:var(--c-danger-bg); white-space:pre-wrap; overflow-wrap:anywhere; }
+.ir-comment strong{ font-size:var(--fs-sm); color:var(--c-danger); }
+.ir-pending{ padding:var(--sp-3); border:1px solid var(--c-warn-line); border-radius:var(--r-md); background:var(--c-warn-bg); color:var(--c-warn-text); }
+.ir-nophoto{ padding:var(--sp-3); border-radius:var(--r-md); background:var(--c-neutral-bg); color:var(--c-ink-2); font-size:15px; }
+.sheet .ir-add{ border-color:var(--c-info); color:var(--c-info); }
+.ir-items{ border:1px solid var(--c-line); border-radius:var(--r-md); }
+.ir-item{ display:flex; align-items:center; justify-content:space-between; gap:var(--sp-3); padding:10px var(--sp-3); border-top:1px solid var(--c-line-soft); font-size:15px; }
+.ir-item:first-child{ border-top:0; }
+
+/* ---------- 点検履歴ページ ---------- */
+.ih-link{
+  width:100%; min-height:var(--tap-lg); display:flex; align-items:center; gap:var(--sp-3); padding:0 var(--sp-4);
+  border:1px solid var(--c-info); border-radius:var(--r-md); background:var(--c-surface); color:var(--c-info);
+  font:inherit; font-size:var(--fs-md); font-weight:700; text-align:left; cursor:pointer;
+}
+.ih-link span{ flex:1; }
+.ih-link svg{ flex-shrink:0; }
+.ic-btns{ position:relative; z-index:1; display:flex; gap:var(--sp-2); margin-top:auto; pointer-events:none; }
+.ic-btns > *{ pointer-events:auto; }
+.ic-btns .ic-action{ flex:2; width:auto; }
+body.mode-app #slides .daily-item .ic-btns{ grid-column:1 / -1; }
+.ic-hist{
+  flex:1; min-height:var(--tap); display:inline-flex; align-items:center; justify-content:center; gap:6px; padding:0 var(--sp-3);
+  border:1px solid var(--c-field-line); border-radius:var(--r-md); background:var(--c-surface); color:var(--c-ink-2);
+  font:inherit; font-size:15px; font-weight:700; cursor:pointer;
+}
+.ic-hist:hover, .ih-link:hover, .ih-row:hover{ background:var(--c-bg); }
+.ih-filter{ display:grid; grid-template-columns:repeat(2, minmax(0, 1fr)); gap:var(--sp-3); padding:var(--sp-4); border:1px solid var(--c-line); border-radius:var(--r-lg); background:var(--c-surface); }
+.ih-months{ grid-column:1 / -1; display:grid; grid-template-columns:var(--tap) minmax(0, 1fr) var(--tap); align-items:center; text-align:center; }
+.ih-months strong{ font-size:var(--fs-lg); }
+.ih-months button{ width:var(--tap); height:var(--tap); padding:0; display:flex; align-items:center; justify-content:center; border:1px solid var(--c-field-line); border-radius:var(--r-sm); background:var(--c-surface); color:var(--c-ink); cursor:pointer; }
+.ih-months button:disabled, .ih-months.is-off strong{ opacity:.4; }
+.ih-field{ min-width:0; display:flex; flex-direction:column; gap:4px; font-size:var(--fs-sm); color:var(--c-ink-2); }
+.ih-field select{ width:100%; min-height:var(--tap); padding:0 var(--sp-2); border:1px solid var(--c-field-line); border-radius:var(--r-sm); background:var(--c-surface); color:var(--c-ink); font:inherit; font-size:var(--fs-md); }
+.ih-check{ grid-column:1 / -1; min-height:var(--tap); display:flex; align-items:center; gap:10px; font-size:var(--fs-md); font-weight:700; cursor:pointer; }
+.ih-check input{ width:22px; height:22px; accent-color:var(--c-info); }
+.ih-error{ display:flex; flex-wrap:wrap; align-items:center; gap:var(--sp-3); padding:var(--sp-3) var(--sp-4); border:1px solid var(--c-warn-line); border-radius:var(--r-md); background:var(--c-warn-bg); color:var(--c-warn-text); }
+.ih-error[hidden]{ display:none; }
+.ih-error span{ flex:1 1 220px; }
+.ih-error button{ min-height:var(--tap); padding:0 var(--sp-4); border:1px solid var(--c-warn); border-radius:var(--r-md); background:#fff; color:var(--c-warn-text); font:inherit; font-weight:700; cursor:pointer; }
+.ih-count{ font-size:15px; color:var(--c-ink-2); }
+.ih-empty{ padding:var(--sp-6) var(--sp-4); text-align:center; color:var(--c-sub); }
+#ih-list{ display:flex; flex-direction:column; gap:var(--sp-2); }
+.ih-cols, .ih-date{ display:none; }
+.ih-day{ margin:var(--sp-2) 0 0; font-size:15px; color:var(--c-ink-2); }
+.ih-row{
+  width:100%; box-sizing:border-box; display:grid; grid-template-columns:minmax(0, 1fr) auto auto; gap:4px var(--sp-2); align-items:center; padding:var(--sp-3) var(--sp-4);
+  border:1px solid var(--c-line); border-radius:var(--r-md); background:var(--c-surface); color:var(--c-ink); font:inherit; text-align:left; cursor:pointer;
+}
+.ih-row.is-abn{ border-color:var(--c-danger-line); }
+.ih-row:focus-visible, .ih-link:focus-visible, .ic-hist:focus-visible{ outline:3px solid var(--c-info); outline-offset:2px; }
+.ih-name{ order:1; font-size:17px; overflow-wrap:anywhere; }
+.ih-state{ order:2; display:flex; flex-wrap:wrap; justify-content:flex-end; gap:4px; }
+.ih-go{ order:3; font-size:24px; line-height:1; color:var(--c-sub); }
+.ih-meta{ order:4; grid-column:1 / -1; font-size:var(--fs-sm); color:var(--c-sub); }
+.ih-comment{ order:5; grid-column:1 / -1; font-size:15px; color:var(--c-ink-2); overflow-wrap:anywhere; }
+.ih-photos{ order:6; grid-column:1 / -1; display:flex; flex-wrap:wrap; gap:6px; font-size:var(--fs-sm); color:var(--c-sub); }
+.ih-comment:empty, .ih-photos:empty{ display:none; }
+.ih-photos img{ width:64px; height:64px; object-fit:cover; border-radius:var(--r-sm); }
+@media (min-width:1024px){
+  .ih-filter{ display:flex; flex-wrap:wrap; align-items:flex-end; }
+  .ih-months{ grid-template-columns:var(--tap) 150px var(--tap); }
+  .ih-field{ width:200px; }
+  #ih-list{ gap:0; border:1px solid var(--c-line); border-radius:var(--r-md); overflow:hidden; background:var(--c-surface); }
+  #ih-list:empty{ display:none; }
+  .ih-day{ display:none; }
+  .ih-cols, .ih-row{ display:grid; grid-template-columns:112px minmax(0, 1.1fr) minmax(0, 1.4fr) 100px minmax(0, 2fr) 156px 20px; gap:var(--sp-3); align-items:center; padding:10px var(--sp-4); }
+  .ih-cols{ background:var(--c-neutral-bg); font-size:var(--fs-sm); font-weight:700; color:var(--c-ink-2); }
+  .ih-row, .ih-row.is-abn{ min-height:60px; border:0; border-top:1px solid var(--c-line-soft); border-radius:0; }
+  .ih-row > *{ order:0; grid-column:auto; }
+  .ih-row:focus-visible{ outline-offset:-3px; }
+  .ih-date{ display:block; }
+  .ih-state{ justify-content:flex-start; }
+  .ih-comment:empty, .ih-photos:empty{ display:block; }
+  .ih-photos{ flex-wrap:nowrap; overflow:hidden; gap:4px; }
+  .ih-photos img{ width:36px; height:44px; }
+}
+
+/* ---------- 過去の巡視 ---------- */
+button.patrol-hist-item{ width:100%; display:block; padding:var(--sp-3) 0; border:0; border-bottom:1px solid var(--c-line-soft); background:none; color:inherit; font:inherit; text-align:left; cursor:pointer; }
+button.patrol-hist-item > span{ display:block; }
+button.patrol-hist-item:focus-visible, .patrol-more:focus-visible{ outline:3px solid var(--c-info); outline-offset:2px; }
+.patrol-more{ width:100%; min-height:var(--tap); margin-top:var(--sp-3); border:1px solid var(--c-field-line); border-radius:var(--r-md); background:var(--c-surface); color:var(--c-ink-2); font:inherit; font-size:15px; font-weight:700; cursor:pointer; }
 </style>
 </head>
 <body>
@@ -3115,6 +3250,7 @@ h2[tabindex="-1"]:focus{ outline:none; }
           <section class="slide" id="slide-insp">
             <div class="sl-label">Equipment Inspection</div>
             <h2 class="sl-h1">設備<span>点検</span> 状況</h2>
+            <button type="button" class="ih-link app-only" onclick="openInspHistory()"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg><span>過去の点検を見る</span><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg></button>
             <div class="insp-grid" id="d-insp"></div>
           </section>
       
@@ -3122,6 +3258,7 @@ h2[tabindex="-1"]:focus{ outline:none; }
           <section class="slide" id="slide-daily">
             <div class="sl-label">Daily Pre-work Inspection Status</div>
             <h2 class="sl-h1">始業前点検 <span>実施状況</span></h2>
+            <button type="button" class="ih-link app-only" onclick="openInspHistory()"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg><span>過去の点検を見る</span><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg></button>
             <div class="daily-layout">
               <div class="daily-rate-card">
                 <div style="font-size:15px;letter-spacing:3px;color:var(--sub);margin-bottom:4px">本日の実施率</div>
@@ -3144,6 +3281,7 @@ h2[tabindex="-1"]:focus{ outline:none; }
           <section class="slide" id="slide-monthly">
             <div class="sl-label">Monthly Inspection Status</div>
             <h2 class="sl-h1">月次<span>点検</span> 実施状況</h2>
+            <button type="button" class="ih-link app-only" onclick="openInspHistory()"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg><span>過去の点検を見る</span><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg></button>
       
             <!-- 月初アナウンスバナー -->
             <div id="monthly-announce-banner" style="display:none;background:linear-gradient(135deg,rgba(10,132,255,.15),rgba(11,95,191,0.044));border:1px solid rgba(10,132,255,.4);border-radius:8px;padding:12px 18px;margin-bottom:12px;display:flex;align-items:center;gap:14px;">
@@ -3329,7 +3467,30 @@ h2[tabindex="-1"]:focus{ outline:none; }
             </div>
           </section>
       
-          <!-- Slide 17〜: 自由掲示（renderBoards で生成） -->
+          <!-- 点検履歴（v180〜。通常表示だけ。掲示モードでは飛ばす） -->
+          <section class="slide" id="slide-insp-history">
+            <div class="sl-label">Inspection History</div>
+            <h2 class="sl-h1">点検<span>履歴</span></h2>
+            <div class="ih-filter">
+              <div class="ih-months" id="ih-months">
+                <button type="button" onclick="moveInspHistoryMonth(-1)" aria-label="前の月"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 6l-6 6 6 6"/></svg></button>
+                <strong id="ih-month" aria-live="polite"></strong>
+                <button type="button" id="ih-next" onclick="moveInspHistoryMonth(1)" aria-label="次の月"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg></button>
+              </div>
+              <label class="ih-field">設備<select id="ih-equip" onchange="setInspHistoryFilter('equip', this.value)"></select></label>
+              <label class="ih-field">種別<select id="ih-type" onchange="setInspHistoryFilter('type', this.value)">
+                <option value="">すべての点検</option><option value="始業前点検">始業前点検</option><option value="月次点検">月次点検</option></select></label>
+              <label class="ih-check"><input type="checkbox" id="ih-abn" onchange="setInspHistoryFilter('abnormalOnly', this.checked)">異常だけ表示（全期間）</label>
+            </div>
+            <div class="ih-error" id="ih-error" role="alert" hidden>
+              <span>クラウドの点検記録を読み込めませんでした。この端末にある記録だけを表示しています。</span>
+              <button type="button" onclick="refreshInspHistory()">もう一度読み込む</button>
+            </div>
+            <div class="ih-count" id="ih-count" aria-live="polite"></div>
+            <div id="ih-list"></div>
+          </section>
+
+          <!-- Slide 18〜: 自由掲示（renderBoards で生成） -->
         </div><!-- /#slides -->
 
         <footer id="ftr">
@@ -3352,6 +3513,8 @@ h2[tabindex="-1"]:focus{ outline:none; }
           <div class="nav-btn" id="nav-btn-14" onclick="goTo(14)"><div class="nav-btn-icon">🚨</div><div class="nav-btn-label">事故事例</div></div>
           <div class="nav-btn" id="nav-btn-15" onclick="goTo(15)"><div class="nav-btn-icon">🏅</div><div class="nav-btn-label">資格一覧</div></div>
           <div class="nav-btn" id="nav-btn-16" onclick="goTo(16)"><div class="nav-btn-icon">🌡</div><div class="nav-btn-label">熱中症</div></div>
+          <!-- 番号をページの並びとそろえるための場所取り（掲示モードには出さない） -->
+          <div class="nav-btn" id="nav-btn-17" hidden></div>
           </div>
         </footer>
       </div><!-- /#display -->
@@ -3588,6 +3751,28 @@ function doGet(e) {
 </div>
 
 <!-- ========== 改善報告 モーダル ========== -->
+<!-- 点検記録・巡視記録の詳細（v180〜。改善報告より前に置く＝改善報告が上に重なる） -->
+<div id="insp-record-modal" class="sheet" role="dialog" aria-modal="true" aria-labelledby="insp-record-modal-title" onclick="if(event.target===this)closeInspRecord()">
+  <div class="sheet-panel">
+    <div class="sheet-head">
+      <button type="button" class="sheet-close" onclick="closeInspRecord()" aria-label="閉じる"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
+      <h2 class="sheet-title" id="insp-record-modal-title">点検記録</h2>
+    </div>
+    <div class="sheet-body" id="insp-record-modal-body"></div>
+    <div class="sheet-foot"><button type="button" class="sheet-btn" onclick="closeInspRecord()">閉じる</button></div>
+  </div>
+</div>
+<div id="patrol-record-modal" class="sheet" role="dialog" aria-modal="true" aria-labelledby="patrol-record-modal-title" onclick="if(event.target===this)closePatrolRecord()">
+  <div class="sheet-panel">
+    <div class="sheet-head">
+      <button type="button" class="sheet-close" onclick="closePatrolRecord()" aria-label="閉じる"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
+      <h2 class="sheet-title" id="patrol-record-modal-title">安全巡視の記録</h2>
+    </div>
+    <div class="sheet-body" id="patrol-record-modal-body"></div>
+    <div class="sheet-foot"><button type="button" class="sheet-btn" onclick="closePatrolRecord()">閉じる</button></div>
+  </div>
+</div>
+
 <div id="improvement-modal" class="sheet" role="dialog" aria-modal="true" aria-labelledby="improvement-modal-title">
   <div class="sheet-panel">
     <div class="sheet-head">
@@ -3793,13 +3978,14 @@ function doGet(e) {
             <button type="button" class="photo-btn" onclick="triggerInspCamera()"><svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/></svg>写真を撮る</button>
             <button type="button" class="photo-btn" onclick="triggerInspGallery()"><svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="9" cy="10" r="2"/><path d="M21 16l-5-5-9 9"/></svg>アルバムから</button>
           </div>
-          <input type="file" id="insp-photo-camera" accept="image/*" capture="environment" style="display:none" onchange="handleInspPhoto(this.files)">
-          <input type="file" id="insp-photo-gallery" accept="image/*" multiple style="display:none" onchange="handleInspPhoto(this.files)">
+          <input type="file" id="insp-photo-camera" accept="image/*" capture="environment" style="display:none" onchange="handleInspPhoto(this.files);this.value=''">
+          <input type="file" id="insp-photo-gallery" accept="image/*" multiple style="display:none" onchange="handleInspPhoto(this.files);this.value=''">
           <div class="nm-photo-area" id="insp-drop-zone">
-            <input type="file" id="insp-photo-input" accept="image/*" style="position:absolute;inset:0;opacity:0;cursor:pointer" onchange="handleInspPhoto(this.files)">
+            <input type="file" id="insp-photo-input" accept="image/*" multiple style="position:absolute;inset:0;opacity:0;cursor:pointer" onchange="handleInspPhoto(this.files);this.value=''">
             <div class="nm-photo-icon">📷</div>
             <div class="nm-photo-text">または ここをタップして選択<br><small>撮影した写真をアップロードしてください</small></div>
           </div>
+          <div class="photo-count" id="insp-photo-count" aria-live="polite">0 / 4枚</div>
           <div class="nm-previews" id="insp-photo-preview"></div>
         </div>
       </div>
@@ -3807,7 +3993,7 @@ function doGet(e) {
 
       <div class="sheet-foot">
         <button type="button" class="sheet-btn sheet-cancel" id="insp-detail-cancel" onclick="backToInspSelect()">← 戻る</button>
-        <button type="button" class="sheet-btn sheet-btn-primary" onclick="submitInsp()">✓ 点検結果を保存</button>
+        <button type="button" class="sheet-btn sheet-btn-primary" id="insp-save-btn" onclick="submitInsp()">✓ 点検結果を保存</button>
       </div>
     </div>
     <div class="nm-success" id="insp-success">
@@ -3816,6 +4002,17 @@ function doGet(e) {
       <p id="lbl-savedmsg">設備点検記録が更新されました。</p>
       <button type="button" class="sheet-btn sheet-btn-primary" onclick="closeInspModal()">閉じる</button>
     </div>
+  </div>
+</div>
+
+<!-- ========== 写真の拡大表示 ========== -->
+<div id="photo-viewer" class="sheet" role="dialog" aria-modal="true" aria-labelledby="pv-title">
+  <div class="sheet-panel pv-panel">
+    <div class="pv-bar"><h2 class="pv-title" id="pv-title">写真</h2><span id="pv-count" aria-live="polite"></span>
+      <button type="button" class="pv-btn" onclick="closePhotoViewer()" aria-label="写真を閉じる"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>
+    <div class="pv-stage"><img id="pv-img" alt=""></div>
+    <div class="pv-bar"><button type="button" class="pv-btn" id="pv-prev" onclick="movePhotoViewer(-1)" aria-label="前の写真"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 6l-6 6 6 6"/></svg></button>
+      <button type="button" class="pv-btn" id="pv-next" onclick="movePhotoViewer(1)" aria-label="次の写真"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg></button></div>
   </div>
 </div>
 
@@ -5455,6 +5652,34 @@ const DEFAULT = {
 };
 
 var D = {};
+// 設備の既定値（def）に、保存済みの状態（sv）を重ねる
+function mergeSavedInspection(def, sv) {
+  if (!sv) return def;
+  const list = (a, b) => (a && a.length) ? a : b;
+  return {
+    ...def,
+    status:             sv.status             || def.status,
+    comment:            sv.comment            || def.comment,
+    photo:              sv.photo              || def.photo,
+    photoUrls:          sv.photoUrls          || [],
+    lastRecordId:       sv.lastRecordId       || '',
+    worksitePhoto:      sv.worksitePhoto      || '',
+    lastInspectedDate:  sv.lastInspectedDate  || '',
+    lastInspType:       sv.lastInspType       || '',
+    lastDailyCpState:   sv.lastDailyCpState   || [],
+    lastMonthlyCpState: sv.lastMonthlyCpState || [],
+    s3State:            sv.s3State            || [],
+    reporter:           sv.reporter           || '',
+    dept:               sv.dept               || '',
+    prev:               sv.prev               || def.prev,
+    next:               sv.next               || def.next,
+    // 点検項目は、管理画面で編集済みの場合のみ上書き
+    dailyCheckpoints:   list(sv.dailyCheckpoints, def.dailyCheckpoints),
+    monthlyCheckpoints: list(sv.monthlyCheckpoints, def.monthlyCheckpoints),
+    name:               sv.name || def.name,
+    icon:               sv.icon || def.icon,
+  };
+}
 function load() {
   // ① localStorage から即時起動（オフライン/初回表示対応）
   try {
@@ -5469,31 +5694,7 @@ function load() {
     // inspections: デフォルトの dailyCheckpoints/monthlyCheckpoints を維持しつつ
     //              保存済みの状態（status/comment/photo/lastInspectedDate等）を復元
     if (saved.inspections && Array.isArray(saved.inspections)) {
-      D.inspections = D.inspections.map((def, i) => {
-        const sv = saved.inspections[i];
-        if (!sv) return def;
-        return {
-          ...def,                              // デフォルト（dailyCheckpoints/monthlyCheckpoints）優先
-          status:            sv.status            || def.status,
-          comment:           sv.comment           || def.comment,
-          photo:             sv.photo             || def.photo,
-          worksitePhoto:     sv.worksitePhoto     || '',
-          lastInspectedDate: sv.lastInspectedDate || '',
-          lastInspType:      sv.lastInspType      || '',
-          lastDailyCpState:  sv.lastDailyCpState  || [],
-          lastMonthlyCpState:sv.lastMonthlyCpState|| [],
-          s3State:           sv.s3State           || [],
-          reporter:          sv.reporter          || '',
-          dept:              sv.dept              || '',
-          prev:              sv.prev              || def.prev,
-          next:              sv.next              || def.next,
-          // 管理画面で編集済みの場合のみ上書き
-          dailyCheckpoints:  (sv.dailyCheckpoints   && sv.dailyCheckpoints.length)   ? sv.dailyCheckpoints   : def.dailyCheckpoints,
-          monthlyCheckpoints:(sv.monthlyCheckpoints && sv.monthlyCheckpoints.length) ? sv.monthlyCheckpoints : def.monthlyCheckpoints,
-          name:              sv.name || def.name,
-          icon:              sv.icon || def.icon,
-        };
-      });
+      D.inspections = D.inspections.map((def, i) => mergeSavedInspection(def, saved.inspections[i]));
     }
     }
   } catch(e) {
@@ -5508,38 +5709,24 @@ function load() {
       const skip = new Set(['inspections','trainingAnnualPlan']);
       Object.keys(saved).forEach(k => { if (!skip.has(k)) D[k] = saved[k]; });
       if (saved.inspections && Array.isArray(saved.inspections)) {
-        D.inspections = D.inspections.map((def, i) => {
-          const sv = saved.inspections[i]; if (!sv) return def;
-          return {
-            ...def,
-            status:             sv.status             || def.status,
-            comment:            sv.comment            || def.comment,
-            photo:              sv.photo              || def.photo,
-            worksitePhoto:      sv.worksitePhoto      || '',
-            lastInspectedDate:  sv.lastInspectedDate  || '',
-            lastInspType:       sv.lastInspType       || '',
-            lastDailyCpState:   sv.lastDailyCpState   || [],
-            lastMonthlyCpState: sv.lastMonthlyCpState || [],
-            s3State:            sv.s3State            || [],
-            reporter:           sv.reporter           || '',
-            dept:               sv.dept               || '',
-            prev:               sv.prev               || def.prev,
-            next:               sv.next               || def.next,
-            dailyCheckpoints:   (sv.dailyCheckpoints   && sv.dailyCheckpoints.length)   ? sv.dailyCheckpoints   : def.dailyCheckpoints,
-            monthlyCheckpoints: (sv.monthlyCheckpoints && sv.monthlyCheckpoints.length) ? sv.monthlyCheckpoints : def.monthlyCheckpoints,
-            name:               sv.name || def.name,
-            icon:               sv.icon || def.icon,
-          };
-        });
+        D.inspections = D.inspections.map((def, i) => mergeSavedInspection(def, saved.inspections[i]));
       }
       // localStorageにもキャッシュして次回起動を高速化
       try { localStorage.setItem('safety_data_v93', JSON.stringify(saved)); } catch(e2){ console.warn('[FS] 端末への保存に失敗しました', e2); }
       applyColors(); renderDisplay();
+      // renderDisplay で描かないページ（巡視・始業前点検など）を開いていたら、届いたデータで描き直す
+      const shown = getSlides()[cur];
+      const meta = shown && pageMeta(shown.id);
+      if (meta && meta.onShow && shown.id !== 'slide-insp-history') meta.onShow();
       console.log('[FS] Firestore データで画面を更新しました');
     } catch(e) { console.warn('[FS] _applyFS error:', e); }
   }
   // 読み込みが終わったら FS_MAIN_LOADED を立てる（管理画面の PIN 判定で使う）
-  const _loadFS = () => window.FS.fsLoad().then(_applyFS).finally(() => { window.FS_MAIN_LOADED = true; });
+  const _loadFS = () => window.FS.fsLoad().then(_applyFS).finally(() => {
+    window.FS_MAIN_LOADED = true;
+    loadCardInspRecords();
+    flushInspPending();
+  });
   if (window.FS_READY) {
     _loadFS();
   } else {
@@ -5554,7 +5741,8 @@ function persist() {
     const slim = JSON.parse(JSON.stringify(D));
     // patrolReports の写真を除去
     if (slim.patrolReports) {
-      slim.patrolReports = slim.patrolReports.map(r => ({...r, photos: []}));
+      slim.patrolReports = slim.patrolReports.map(r => ({...r, photos: [],
+        items: (r.items||[]).map(it => it.improvementPhotos ? {...it, improvementPhotos: []} : it)}));
     }
     // nmReports の写真を除去
     if (slim.nmReports) {
@@ -5574,20 +5762,21 @@ function persist() {
     if (slim.otherDocs) {
       slim.otherDocs = slim.otherDocs.map(d => ({...d, pdfData:''}));
     }
-    localStorage.setItem('safety_data_v93', JSON.stringify(slim));
-    // Firestore にも保存（非同期・失敗してもUIは継続）
+    try {
+      localStorage.setItem('safety_data_v93', JSON.stringify(slim));
+    } catch(e) {
+      // 容量超過時はさらに削減して再試行
+      const minimal = { ...slim };
+      if (minimal.patrolReports) minimal.patrolReports = minimal.patrolReports.slice(-10);
+      if (minimal.nmReports) minimal.nmReports = minimal.nmReports.slice(-20);
+      if (minimal.inspectionHistory) minimal.inspectionHistory = minimal.inspectionHistory.slice(-200);
+      try { localStorage.setItem('safety_data_v93', JSON.stringify(minimal)); }
+      catch(e2) { console.warn('localStorage quota exceeded:', e2); }
+    }
+    // Firestore にも保存（端末の容量がいっぱいでも行う。非同期・失敗してもUIは継続）
     if (window.FS) window.FS.fsSave(slim).catch(e => console.warn('[FS] persist fsSave error:', e));
   } catch(e) {
-    // 容量超過時はさらに削減して再試行
-    try {
-      const minimal = JSON.parse(JSON.stringify(D));
-      if (minimal.patrolReports) minimal.patrolReports = minimal.patrolReports.slice(-10).map(r=>({...r,photos:[]}));
-      if (minimal.nmReports) minimal.nmReports = minimal.nmReports.slice(-20).map(r=>({...r,photos:[]}));
-      if (minimal.inspectionHistory) minimal.inspectionHistory = minimal.inspectionHistory.slice(-200);
-      localStorage.setItem('safety_data_v93', JSON.stringify(minimal));
-    } catch(e2) {
-      console.warn('localStorage quota exceeded:', e2);
-    }
+    console.warn('[persist] 保存できませんでした', e);
   }
 }
 function showToast(msg) {
@@ -6334,9 +6523,9 @@ function renderDisplay() {
         ${lBadge}
         ${cps ? `<div class="ic-cps">${cps}</div>` : ''}
         ${hasAbnormal && p.comment ? `<div class="ic-comment">💬 ${planEsc(p.comment)}</div>` : ''}
-        ${hasAbnormal && p.photo ? `<div class="ic-photo-thumb"><img src="${p.photo}" alt="異常写真"></div>` : ''}
+        ${hasAbnormal && inspCardPhotos(p).length ? `<div class="ic-photo-thumb">${photoGridHtml(inspCardPhotos(p), p.name + 'の異常写真')}</div>` : ''}
         <div class="badge ${p.status} kiosk-only">${sLabel[p.status]||p.status}</div>
-        ${st.needDaily ? inspActionBtn('daily', i) : ''}
+        <div class="ic-btns app-only">${st.needDaily ? inspActionBtn('daily', i) : ''}${inspHistBtn(p, i)}</div>
       </div>`;
     }).join('')+
     `<div class="insp-sum">
@@ -7019,6 +7208,7 @@ const PAGE_HEADING_VN = {
   'slide-insp':          { label:'Kiểm Tra Thiết Bị',             h1:'Tình Trạng <span>Kiểm Tra</span> Thiết Bị', nav:'Thiết bị' },
   'slide-daily':         { label:'Tình Trạng Kiểm Tra Đầu Ca',    h1:'Tình Trạng <span>Kiểm Tra</span> Đầu Ca', nav:'Đầu ca' },
   'slide-monthly':       { label:'Kiểm Tra Hàng Tháng',           h1:'Tình Trạng <span>Kiểm Tra</span> Hàng Tháng', nav:'KT tháng' },
+  'slide-insp-history':  { label:'Lịch Sử Kiểm Tra',              h1:'Lịch Sử <span>Kiểm Tra</span>', nav:'Lịch sử' },
   'slide-stats':         { label:'Ngày Không Tai Nạn & Sự Cố',    h1:'Ngày Không Tai Nạn・<span>Số Vụ Sự Cố</span>', nav:'Thống kê' },
   'slide-nm-analysis':   { label:'Phân Tích Sự Cố',               h1:'<span>Phân Tích</span> Sự Cố', nav:'Phân tích' },
   'slide-accident':      { label:'Tai Nạn & Biện Pháp Phòng Ngừa', h1:'Trường Hợp Tai Nạn ／ <span>Biện Pháp Phòng Ngừa</span>', nav:'Tai nạn' },
@@ -7655,7 +7845,7 @@ function renderMonthlyInsp() {
       && p.lastInspectedDate && p.lastInspectedDate.startsWith(thisYM)
       && p.lastInspType === 'monthly';
     const cpStates = doneThisMonth ? (p.lastMonthlyCpState || []) : [];
-    const hasNg    = cpStates.some(s => s === 'ng');
+    const hasNg    = doneThisMonth && [...cpStates, ...(p.s3State||[])].some(s => s === 'ng');
 
     let cardCls, badgeTxt, badgeCls;
     if (doneThisMonth && hasNg) {
@@ -7690,7 +7880,7 @@ function renderMonthlyInsp() {
       <div class="mi-meta app-only">${planEsc(meta)}</div>
       <div class="mi-cp-list">${cpRows}</div>
       ${reporterTxt}
-      ${!doneThisMonth ? inspActionBtn('monthly', idx) : ''}
+      <div class="ic-btns app-only">${!doneThisMonth ? inspActionBtn('monthly', idx) : ''}${inspHistBtn(p, idx)}</div>
     </div>`;
   }).join('');
 }
@@ -8896,10 +9086,10 @@ function _nmRerender() {
 }
 // Firestore の更新がこの時間内に終わらなければ失敗とみなす（オフラインでは updateDoc が終わらないため）
 const NM_UPDATE_TIMEOUT_MS = 10000;
-function _nmWithTimeout(promise) {
+function withTimeout(promise, ms = NM_UPDATE_TIMEOUT_MS) {
   return Promise.race([
     promise,
-    new Promise((_, reject) => setTimeout(() => reject(new Error('timeout')), NM_UPDATE_TIMEOUT_MS)),
+    new Promise((_, reject) => setTimeout(() => reject(new Error('timeout')), ms)),
   ]);
 }
 // 報告に部分更新をかける。先に端末を更新して再描画し、Firestore に失敗したものは元に戻す
@@ -8922,7 +9112,7 @@ async function _nmApplyPatches(items) {
     showToast('⚠ クラウドに接続していないため、この端末だけに保存しました');
     return true;
   }
-  const results = await Promise.allSettled(done.map(d => _nmWithTimeout(window.FS.fsUpdateNMReport(d.fsId, d.patch))));
+  const results = await Promise.allSettled(done.map(d => withTimeout(window.FS.fsUpdateNMReport(d.fsId, d.patch))));
   const failed = done.filter((d, i) => results[i].status === 'rejected');
   if (failed.length) {
     results.forEach(res => { if (res.status === 'rejected') console.warn('[FS] updateNM error:', res.reason); });
@@ -9115,7 +9305,8 @@ function saveAll() {
   collectHeatAdm();
   collectBoardsAdm();
   D.bars=D.bars.map((_,i)=>({label:document.getElementById(`bar-lbl-${i}`).value,val:parseInt(document.getElementById(`bar-val-${i}`).value)||0}));
-  D.inspections=(D.inspections||[]).map((_,i)=>({
+  D.inspections=(D.inspections||[]).map((p,i)=>({
+    ...p, // 点検者・点検結果・写真など、この画面で編集しない項目を引き継ぐ
     name:document.getElementById(`ip-name-${i}`)?.value||'',
     icon:document.getElementById(`ip-icon-${i}`)?.value||'🔧',
     prev:document.getElementById(`ip-prev-${i}`)?.value||'',
@@ -9123,10 +9314,7 @@ function saveAll() {
     status:document.getElementById(`ip-st-${i}`)?.value||'ok',
     dailyCheckpoints:[0,1,2,3,4].map(ci=>document.getElementById(`ip-daily-${i}-${ci}`)?.value).filter(v=>v!=null&&v!==''),
     monthlyCheckpoints:[0,1,2,3,4].map(ci=>document.getElementById(`ip-monthly-${i}-${ci}`)?.value).filter(v=>v!=null&&v!==''),
-    comment:document.getElementById(`ip-comment-${i}`)?.value||'',
-    photo: D.inspections[i]?.photo||'',
-    lastInspectedDate: D.inspections[i]?.lastInspectedDate||'',
-    lastInspType: D.inspections[i]?.lastInspType||''
+    comment:document.getElementById(`ip-comment-${i}`)?.value||''
   }));
   // 保存前に holderStateMap を確実に同期（チェックボックスのDOM状態から再取得）
   D.qualifications=(D.qualifications||[]).map((_,i)=>({
@@ -9200,6 +9388,7 @@ const PAGE_META = {
   'slide-insp':          { group:'records', sub:'insp',     icon:'wrench', ja:'設備点検の状況',   vn:'Tình trạng thiết bị' },
   'slide-daily':         { group:'records', sub:'insp',     icon:'check',  ja:'始業前点検',       vn:'Kiểm tra đầu ca',      onShow:()=>renderDailyList() },
   'slide-monthly':       { group:'records', sub:'insp',     icon:'calcheck', ja:'月次点検',       vn:'Kiểm tra hàng tháng',  onShow:()=>renderMonthlyInsp() },
+  'slide-insp-history':  { group:'records', sub:'insp',     icon:'clock',  ja:'点検履歴',         vn:'Lịch sử kiểm tra',     noKiosk:true, onShow:()=>refreshInspHistory() },
   'slide-patrol':        { group:'records', sub:'activity', icon:'eye',    ja:'安全巡視',         vn:'Tuần tra an toàn',     onShow:()=>renderPatrolSlide() },
   'slide-stats':         { group:'board',   icon:'chart',    ja:'無災害記録',       vn:'Ngày không tai nạn' },
   'slide-nm-analysis':   { group:'records', sub:'people',   icon:'chart',  ja:'ヒヤリハット分析', vn:'Phân tích sự cố',      onShow:()=>renderNMAnalysis() },
@@ -9260,10 +9449,16 @@ function showPage(id) {
 }
 // 掲示モードは画面を切り替えるだけ。通常表示は URL（#/p/...）を変えてページへ移動する
 function goTo(n) {
-  if (isKiosk()) return activateSlide(n);
   const S = getSlides();
   if (!S.length) return;
-  const i = ((n % S.length) + S.length) % S.length;
+  const wrap = v => ((v % S.length) + S.length) % S.length;
+  let i = wrap(n);
+  if (isKiosk()) {
+    // 掲示モードに出さないページは、進む向きに飛ばす
+    const step = n < cur ? -1 : 1;
+    for (let c = 0; c < S.length && (pageMeta(S[i].id) || {}).noKiosk; c++) i = wrap(i + step);
+    return activateSlide(i);
+  }
   navigate(pageHash(S[i].id));
 }
 
@@ -9308,7 +9503,7 @@ function fillPinPageOptions(sel) {
   const opts = ['<option value="">自動で切り替える</option>'];
   getSlides().forEach(s => {
     const m = pageMeta(s.id);
-    if (m) opts.push('<option value="' + s.id + '">' + planEsc(m.ja) + '</option>');
+    if (m && !m.noKiosk) opts.push('<option value="' + s.id + '">' + planEsc(m.ja) + '</option>');
   });
   sel.innerHTML = opts.join('');
 }
@@ -9358,7 +9553,7 @@ function isAdminOpen() {
 }
 // 入力画面（シート・モーダル）が開いているか
 const SHEET_IDS = ['nm-modal','insp-modal','patrol-modal','training-modal','improvement-modal','roster-modal',
-  'excel-panel','drive-panel','qr-modal','legal-pdf-modal','pin-dialog'];
+  'excel-panel','drive-panel','qr-modal','legal-pdf-modal','pin-dialog','insp-record-modal','patrol-record-modal','photo-viewer'];
 function isAnySheetOpen() {
   return SHEET_IDS.some(id => {
     const el = document.getElementById(id);
@@ -9375,7 +9570,8 @@ const SHEET_CLOSERS = {
   'nm-modal':'closeNM', 'insp-modal':'closeInspModal', 'patrol-modal':'closePatrolModal',
   'training-modal':'closeTrainingModal', 'improvement-modal':'closeImprovementModal',
   'roster-modal':'closeRosterModal', 'excel-panel':'closeExcelPanel', 'drive-panel':'closeDrivePanel',
-  'qr-modal':'closeQR', 'legal-pdf-modal':'closeLegalPdf'
+  'qr-modal':'closeQR', 'legal-pdf-modal':'closeLegalPdf',
+  'insp-record-modal':'closeInspRecord', 'patrol-record-modal':'closePatrolRecord', 'photo-viewer':'closePhotoViewer'
 };
 let sheetStack = [];            // 開いた順（最後が一番上）
 const sheetReturnFocus = {};    // 閉じたときにフォーカスを戻す要素
@@ -9770,7 +9966,10 @@ function drawHBar(listId, nodataId, labels, values) {
 
 
 // ===================== INSPECTION MODAL =====================
-let inspPhotoData = '';
+let inspPhotos = [];        // 今回の点検に付ける写真（base64）
+let inspDraftAt = '';       // 入力中の記録を最初に保存した時刻
+let inspDraftId = '';       // 入力中の点検記録の ID（保存し直しても同じ記録になる）
+let inspSubmittingId = '';  // 送信中の記録の ID
 let worksitePhotoData = '';
 let currentInspIdx = -1;
 let inspCpState = [];
@@ -9824,7 +10023,13 @@ function openInspFor(idx, type) {
 function openInspDetail(idx) {
   currentInspIdx = idx;
   const p = D.inspections[idx];
-  inspPhotoData = p.photo || '';
+  inspPhotos = []; // 前回の写真は引き継がない（古い写真が混ざらないように）
+  inspDraftId = '';
+  inspDraftAt = '';
+  setInspSaving('');
+  inspDailyCpState = [];
+  inspMonthlyCpState = [];
+  currentInspTab = 'daily';
   inspCpState = (p.checkpoints||[]).map(()=>'');
 
   document.getElementById('insp-select-section').style.display='none';
@@ -9888,9 +10093,7 @@ function openInspDetail(idx) {
   // abnormal section
   document.getElementById('insp-abn-section').classList.remove('show');
   document.getElementById('insp-comment').value = p.comment || '';
-  document.getElementById('insp-photo-preview').innerHTML = inspPhotoData
-    ? `<div class="nm-preview-item"><img src="${inspPhotoData}"><button class="nm-preview-del" onclick="clearInspPhoto()">✕</button></div>`
-    : '';
+  renderInspPhotos();
   const modal = document.getElementById('insp-modal');
   modal.setAttribute('aria-labelledby', 'insp-detail-title');
   const panel = modal.querySelector('.sheet-panel');
@@ -10011,26 +10214,41 @@ function triggerInspCamera() {
 function triggerInspGallery() {
   document.getElementById('insp-photo-gallery').click();
 }
-function handleInspPhoto(files) {
-  const f = files[0]; if(!f||!f.type.startsWith('image/')) return;
-  const r = new FileReader();
-  r.onload = e => {
-    inspPhotoData = e.target.result;
-    document.getElementById('insp-photo-preview').innerHTML =
-      `<div class="nm-preview-item"><img src="${inspPhotoData}"><button class="nm-preview-del" onclick="clearInspPhoto()">✕</button></div>`;
-  };
-  r.readAsDataURL(f);
+function handleInspPhoto(files) { return addPhotoFiles(inspPhotos, files, renderInspPhotos); }
+function removeInspPhoto(i) { inspPhotos.splice(i, 1); renderInspPhotos(); }
+function renderInspPhotos() {
+  document.getElementById('insp-photo-preview').innerHTML = photoPreviewHtml(inspPhotos, 'removeInspPhoto');
+  document.getElementById('insp-photo-count').textContent = inspPhotos.length + ' / ' + PHOTO_MAX + '枚';
+}
+// 送信中は保存ボタンを押せなくして進み具合を出す（msg が空なら元に戻す）
+function setInspSaving(msg) {
+  const btn = document.getElementById('insp-save-btn');
+  btn.disabled = !!msg;
+  btn.textContent = msg || '✓ 点検結果を保存';
 }
 
-function clearInspPhoto() {
-  inspPhotoData='';
-  document.getElementById('insp-photo-preview').innerHTML='';
+// 今回の点検で選んだ項目ごとの結果（開いているタブの分だけ）
+function collectInspItems(p) {
+  const result = st => st === 'ok' ? '正常' : st === 'ng' ? '異常' : '';
+  const monthly = currentInspTab === 'monthly';
+  const hasTabs = (p.dailyCheckpoints||[]).length > 0 || (p.monthlyCheckpoints||[]).length > 0;
+  const labels = monthly ? p.monthlyCheckpoints : hasTabs ? p.dailyCheckpoints : p.checkpoints;
+  const states = monthly ? inspMonthlyCpState : hasTabs ? inspDailyCpState : inspCpState;
+  const items = [];
+  (labels||[]).forEach((label, i) => { if (label) items.push({ label, result: result(states[i]) }); });
+  // 3S：月次は常に、始業前は選んだものだけ記録する
+  ['整理','整頓','清掃'].forEach((name, i) => {
+    if (monthly || inspS3State[i]) items.push({ label: '3S-' + name, result: result(inspS3State[i]) });
+  });
+  return items;
 }
 
-function submitInsp() {
+async function submitInsp() {
   if(currentInspIdx < 0) return;
-  // タブ対応: daily + monthly + 旧形式 すべてのNG判定
-  const hasNg = [...(inspCpState||[]), ...inspDailyCpState, ...inspMonthlyCpState].some(s=>s==='ng');
+  if(inspSubmittingId && inspSubmittingId === inspDraftId) return; // 二度押し
+  if(photosLoading()) return;
+  // タブ対応: daily + monthly + 旧形式 + 3S すべてのNG判定
+  const hasNg = [...(inspCpState||[]), ...inspS3State, ...inspDailyCpState, ...inspMonthlyCpState].some(s=>s==='ng');
   const comment = document.getElementById('insp-comment').value.trim();
 
   // Validation
@@ -10038,28 +10256,38 @@ function submitInsp() {
     alert('異常がある場合は状況コメントを入力してください。');
     return;
   }
-  if(hasNg && !inspPhotoData) {
+  if(hasNg && !inspPhotos.length) {
     alert('異常がある場合は異常箇所の写真を添付してください（必須）。');
     return;
   }
 
-  const p = D.inspections[currentInspIdx];
-  const newStatus = hasNg ? 'warn' : 'ok';
-  const newPrev = document.getElementById('insp-date').value;
-  const newNext = '';  // 月次点検スライドで管理
+  const idx = currentInspIdx;
+  const p = D.inspections[idx];
+  const todayStr = localDateStr();
+  const date = document.getElementById('insp-date').value || todayStr;
   const reporter = document.getElementById('insp-reporter').value;
   const dept = document.getElementById('insp-dept').value;
-  const todayStr = localDateStr();
-
-  D.inspections[currentInspIdx] = {
-    ...p,
-    prev: newPrev || p.prev,
-    next: newNext || p.next,
-    status: newStatus,
-    reporter: reporter,
-    dept: dept,
+  const id = inspDraftId = inspDraftId || newInspRecordId();
+  inspDraftAt = inspDraftAt || new Date().toISOString(); // 保存し直しても同じ内容になるように固定する
+  const entry = {
+    id,
+    photos: hasNg ? inspPhotos.slice() : [],
+    record: {
+      date, yearMonth: date.slice(0,7), equipName: p.name, reporter, dept,
+      inspType: currentInspTab === 'daily' ? '始業前点検' : '月次点検',
+      items: collectInspItems(p),
+      overallStatus: hasNg ? '異常あり' : '正常',
+      comment: hasNg ? comment : '',
+      submittedAt: inspDraftAt,
+    },
+  };
+  const state = {
+    prev: date,
+    status: hasNg ? 'warn' : 'ok',
+    reporter, dept,
     comment: hasNg ? comment : '',
-    photo: hasNg ? inspPhotoData : '',
+    photo: '',
+    lastRecordId: id,
     worksitePhoto: worksitePhotoData,
     s3State: [...inspS3State],
     lastInspectedDate: todayStr,
@@ -10067,42 +10295,41 @@ function submitInsp() {
     lastMonthlyCpState: [...inspMonthlyCpState],
     lastInspType: currentInspTab
   };
+  // 先に端末へ残してからクラウドへ送る（途中で閉じても、送信待ちとして次に送れる）
+  const kept = putInspPending(entry);
+  // 設備カードの状態を更新する（送信中にデータが入れ替わっても同じ設備に付ける）
+  const applyState = photoUrls => {
+    const i = D.inspections[idx]?.name === p.name ? idx : D.inspections.findIndex(x => x.name === p.name);
+    if (i < 0) return;
+    if (kept && photoUrls.length) {
+      // 送信が終わったあとは写真だけを付ける（その間に次の点検が入っていたら触らない）
+      if (D.inspections[i].lastRecordId !== id) return;
+      D.inspections[i].photoUrls = photoUrls;
+    } else D.inspections[i] = { ...D.inspections[i], ...state, photoUrls };
+    persist(); applyColors(); renderDisplay(); renderDailyList(); renderMonthlyInsp();
+  };
 
-  // 点検履歴を追記保存（点検内容・点検結果を項目別に記録、タブごとに分離）
-  if (!D.inspectionHistory) D.inspectionHistory = [];
-  const dailyLabels   = p.dailyCheckpoints   || [];
-  const monthlyLabels = p.monthlyCheckpoints || [];
-  const items = [];
-  if (currentInspTab === 'daily') {
-    inspDailyCpState.forEach((st, i) => {
-      if (dailyLabels[i]) items.push({ label: dailyLabels[i], result: st === 'ok' ? '正常' : st === 'ng' ? '異常' : '' });
+  if (kept) applyState([]);
+  let sent = false;
+  if (window.FS) {
+    inspSubmittingId = id;
+    setInspSaving('送信中…');
+    sent = await sendInspRecord(id, entry, (n, all) => {
+      if (inspDraftId === id) setInspSaving('写真を送信中…（' + n + ' / ' + all + '）');
     });
-  } else if (currentInspTab === 'monthly') {
-    monthlyLabels.forEach((lbl, i) => {
-      const st = inspMonthlyCpState[i];
-      if (lbl) items.push({ label: lbl, result: st === 'ok' ? '正常' : st === 'ng' ? '異常' : '' });
-    });
-    // 月次点検時は3Sチェックも併せて記録
-    inspS3State.forEach((st, i) => {
-      const s3Labels = ['整理','整頓','清掃'];
-      if (s3Labels[i]) items.push({ label: '3S-' + s3Labels[i], result: st === 'ok' ? '正常' : st === 'ng' ? '異常' : '' });
-    });
+    inspSubmittingId = '';
+    if (inspDraftId === id) setInspSaving('');
   }
-  D.inspectionHistory.push({
-    date: todayStr,
-    equipName: p.name,
-    reporter: reporter,
-    dept: dept,
-    inspType: currentInspTab === 'daily' ? '始業前点検' : '月次点検',
-    yearMonth: todayStr.slice(0,7),
-    items: items,
-    overallStatus: newStatus === 'ok' ? '正常' : '異常あり',
-    comment: hasNg ? comment : ''
-  });
+  if (!sent && !kept) {
+    alert('点検記録を保存できませんでした。クラウドにつながらず、この端末にも保存できません。\n入力はそのまま残しています。通信を確認して、もう一度保存してください。');
+    return;
+  }
+  if (sent && (entry.photos.length || !kept)) applyState(entry.photos.slice());
 
-  persist(); applyColors(); renderDisplay();
-  renderDailyList();
-  showToast(p.status!=='ok' ? '⚠ 異常あり — 設備点検を記録しました' : '✓ 設備点検を記録しました');
+  showToast(hasNg ? '⚠ 異常あり — 設備点検を記録しました' : '✓ 設備点検を記録しました');
+  if (inspDraftId !== id) return; // 送信中に閉じた、または別の設備を開いた
+  document.getElementById('lbl-savedmsg').textContent = sent ? T('inspSavedMsg2')
+    : 'この端末に保存しました（送信待ち）。通信が戻ると自動で送ります。';
   document.getElementById('insp-detail-section').style.display='none';
   document.getElementById('insp-success').classList.add('show');
   focusSheet(document.getElementById('insp-modal'));
@@ -10116,6 +10343,7 @@ function backToInspSelect() {
 
 function closeInspModal() {
   closeSheet('insp-modal');
+  inspDraftId = '';
   setInspDirectUi(false);
   // 内部状態をリセット
   const succ = document.getElementById('insp-success');
@@ -10131,13 +10359,409 @@ document.getElementById('insp-modal').addEventListener('click',e=>{
 });
 
 
+// ===================== 写真の共通部品（点検・巡視）=====================
+const PHOTO_MAX = 4;
+const PHOTO_UPLOAD_TIMEOUT_MS = 60000;
+function isDataUrl(u) { return typeof u === 'string' && u.startsWith('data:'); }
+// 表示してよい写真だけを返す（保存済みの URL を優先し、無ければ端末内の base64）
+function safePhotos(urls, local) {
+  const list = (urls && urls.length) ? urls : (local || []);
+  return list.filter(u => isSafeUrl(u, 'data:image/'));
+}
+// 選んだ画像を縮小して arr に足す（最大 PHOTO_MAX 枚）
+let _photoLoadingCount = 0;
+// 縮小が終わる前に保存すると写真が落ちるので、待ってもらう
+function photosLoading() {
+  if (_photoLoadingCount) alert('写真を読み込み中です。写真が表示されてから、もう一度保存してください。');
+  return _photoLoadingCount > 0;
+}
+async function addPhotoFiles(arr, files, onChange) {
+  _photoLoadingCount++;
+  try { await _addPhotoFiles(arr, files, onChange); }
+  finally { _photoLoadingCount--; }
+}
+async function _addPhotoFiles(arr, files, onChange) {
+  const images = [...files].filter(f => f.type.startsWith('image/')); // 入力欄はすぐ空にされるので先に写す
+  for (const f of images) {
+    if (arr.length >= PHOTO_MAX) { alert('写真は' + PHOTO_MAX + '枚までです。'); break; }
+    try {
+      const data = await new Promise((resolve, reject) => {
+        const r = new FileReader();
+        r.onload = () => resolve(r.result);
+        r.onerror = () => reject(r.error);
+        r.readAsDataURL(f);
+      });
+      const small = await compressImage(data, 1600, 0.8);
+      if (arr.length < PHOTO_MAX) arr.push(small);
+    } catch (e) {
+      console.warn('[photo] 読み込みに失敗しました', e);
+      alert('写真を読み込めませんでした。別の写真でお試しください。');
+    }
+    onChange();
+  }
+}
+function photoPreviewHtml(photos, removeFn) {
+  return photos.map((p, i) => '<div class="nm-preview-item"><img src="' + planEsc(p) + '" alt="添付する写真 ' + (i + 1) + '">' +
+    '<button type="button" class="nm-preview-del" aria-label="写真 ' + (i + 1) + ' を外す" onclick="' + removeFn + '(' + i + ')">✕</button></div>').join('');
+}
+// photos の base64 を順に送り、送れたものから URL に置き換える。すべて送れたら true
+async function uploadPhotoList(photos, folder, onProgress) {
+  if (!window.FS || typeof window.FS.fsUploadPhoto !== 'function') return !photos.some(isDataUrl);
+  for (let i = 0; i < photos.length; i++) {
+    if (!isDataUrl(photos[i])) continue;
+    if (onProgress) onProgress(i + 1, photos.length);
+    let url = null;
+    try { url = await withTimeout(window.FS.fsUploadPhoto(photos[i], i, folder), PHOTO_UPLOAD_TIMEOUT_MS); }
+    catch (e) { console.warn('[photo] 送信に失敗しました', e); }
+    if (!url) return false;
+    photos[i] = url;
+  }
+  return true;
+}
+// 巡視・改善報告のシートから写真を送る。失敗したら入力を残したまま知らせる
+function isSheetOpen(id) { return document.getElementById(id).classList.contains('is-open'); }
+async function sendSheetPhotos(sheetId, photos) {
+  const btn = document.querySelector('#' + sheetId + ' .sheet-foot .sheet-btn-primary');
+  if (btn.disabled) return false; // 二度押し
+  const label = btn.textContent;
+  btn.disabled = true;
+  const ok = await uploadPhotoList(photos, 'patrolPhotos', (n, all) => { btn.textContent = '写真を送信中…（' + n + ' / ' + all + '）'; });
+  btn.disabled = false;
+  btn.textContent = label;
+  if (!ok) alert('写真を送信できなかったため、まだ保存していません。\n入力はそのまま残しています。通信を確認して、もう一度保存してください。');
+  return ok;
+}
+// 押すと拡大できる写真の並び
+function photoGridHtml(urls, alt) {
+  if (!urls.length) return '';
+  return '<div class="ph-grid">' + urls.map((u, i) => '<button type="button" class="ph-btn" aria-label="' + planEsc(alt) + ' ' + (i + 1) + 'を大きく表示" onclick="openPhotoViewer(this)">' +
+    '<img src="' + planEsc(u) + '" alt="' + planEsc(alt) + ' ' + (i + 1) + '" loading="lazy"></button>').join('') + '</div>';
+}
+let photoViewer = { photos: [], i: 0 };
+// 押した写真と同じ並びの写真を、前後に切り替えられるようにして開く
+function openPhotoViewer(btn) {
+  const btns = [...btn.parentElement.querySelectorAll('.ph-btn')];
+  photoViewer = { photos: btns.map(b => { const im = b.querySelector('img'); return { src: im.src, alt: im.alt }; }), i: btns.indexOf(btn) };
+  movePhotoViewer(0);
+  openSheet('photo-viewer');
+}
+function movePhotoViewer(step) {
+  const last = photoViewer.photos.length - 1;
+  photoViewer.i = Math.max(0, Math.min(last, photoViewer.i + step));
+  const p = photoViewer.photos[photoViewer.i];
+  const img = document.getElementById('pv-img');
+  img.src = p.src;
+  img.alt = p.alt;
+  document.getElementById('pv-count').textContent = (photoViewer.i + 1) + ' / ' + (last + 1);
+  document.getElementById('pv-prev').disabled = photoViewer.i === 0;
+  document.getElementById('pv-next').disabled = photoViewer.i === last;
+}
+function closePhotoViewer() {
+  closeSheet('photo-viewer');
+  document.getElementById('pv-img').removeAttribute('src');
+}
+
+// ===================== 点検記録（inspectionRecords）=====================
+// 1件1文書で保存する。v179 以前の履歴は D.inspectionHistory に残っていて、読むだけ（追記しない）
+const INSP_PENDING_KEY = 'insp_pending'; // 送信待ち [{ id, record, photos }]（photos は base64 か送信済みの URL）
+const _inspRecords = new Map();          // クラウドから読んだ記録（id → 記録）
+const _inspSending = new Map();          // 送信中の記録（id → Promise）
+
+function newInspRecordId() {
+  return 'in_' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 10);
+}
+function getInspPending() {
+  try { return JSON.parse(localStorage.getItem(INSP_PENDING_KEY) || '[]'); }
+  catch (e) { console.warn('[insp] 送信待ちを読めません', e); return []; }
+}
+function _saveInspPending(list) {
+  try {
+    if (list.length) localStorage.setItem(INSP_PENDING_KEY, JSON.stringify(list));
+    else localStorage.removeItem(INSP_PENDING_KEY);
+    return true;
+  } catch (e) { console.warn('[insp] 送信待ちを端末に保存できません', e); return false; }
+}
+// 送信待ちに入れる（同じ ID なら置き換える）。端末に残せなければ false
+function putInspPending(entry) {
+  return _saveInspPending(getInspPending().filter(x => x.id !== entry.id).concat(entry));
+}
+function _dropInspPending(id) { _saveInspPending(getInspPending().filter(x => x.id !== id)); }
+
+// 1件をクラウドへ送る。送れたら送信待ちから外して true（同じ記録を同時に二度送らない）
+// given は入力画面から直接送るとき。無ければ、送る時点の送信待ちを読む（後から足した写真を落とさない）
+function sendInspRecord(id, given, onProgress) {
+  if (_inspSending.has(id)) return _inspSending.get(id);
+  const entry = given || getInspPending().find(x => x.id === id);
+  if (!entry) return Promise.resolve(false); // 別のタブが送り終えた
+  const job = (async () => {
+    try {
+      const photosOk = await uploadPhotoList(entry.photos, 'inspPhotos', onProgress);
+      if (entry.photos.length && getInspPending().some(x => x.id === id)) putInspPending(entry); // 送れた写真を次に送り直さない
+      if (!photosOk) return false;
+      const record = { ...entry.record, photoUrls: entry.photos.slice() };
+      await withTimeout(window.FS.fsSaveInspRecord(entry.id, record));
+      _inspRecords.set(entry.id, { ...record, id: entry.id });
+      _dropInspPending(entry.id);
+      return true;
+    } catch (e) {
+      console.warn('[insp] 点検記録を送れませんでした', e);
+      return false;
+    } finally { _inspSending.delete(entry.id); }
+  })();
+  _inspSending.set(entry.id, job);
+  return job;
+}
+// 送信待ちをまとめて送る（起動時・通信が戻ったとき・点検履歴を開いたとき）
+async function flushInspPending() {
+  if (!window.FS || typeof window.FS.fsSaveInspRecord !== 'function') return;
+  const list = getInspPending();
+  let sent = 0;
+  for (const { id } of list) if (await sendInspRecord(id)) sent++;
+  if (sent) { renderDisplay(); renderInspHistoryIfShown(); }
+}
+
+// 旧形式の履歴には ID が無いので、内容から毎回同じ ID を作る（写真を足すときの保存先になる）
+function _hash53(str) {
+  let a = 0xdeadbeef, b = 0x41c6ce57;
+  for (let i = 0; i < str.length; i++) {
+    const c = str.charCodeAt(i);
+    a = Math.imul(a ^ c, 2654435761);
+    b = Math.imul(b ^ c, 1597334677);
+  }
+  a = Math.imul(a ^ (a >>> 16), 2246822507) ^ Math.imul(b ^ (b >>> 13), 3266489909);
+  b = Math.imul(b ^ (b >>> 16), 2246822507) ^ Math.imul(a ^ (a >>> 13), 3266489909);
+  return (4294967296 * (2097151 & b) + (a >>> 0)).toString(36);
+}
+function _legacyInspRecords() {
+  const seen = {};
+  return (D.inspectionHistory || []).map(h => {
+    const key = _hash53(JSON.stringify([h.date, h.equipName, h.inspType, h.reporter, h.dept, h.overallStatus, h.comment,
+      (h.items || []).map(it => [it.label, it.result])]));
+    seen[key] = (seen[key] || 0) + 1; // まったく同じ内容の記録も別々に数える
+    return { ...h, id: 'legacy_' + key + (seen[key] > 1 ? '_' + seen[key] : ''), legacy: true };
+  });
+}
+// 点検履歴の取り出し口：旧形式・送信待ち・クラウドの記録を1つにまとめ、新しい順で返す
+function getInspHistory({ yearMonth, abnormalOnly } = {}) {
+  const map = new Map();
+  _legacyInspRecords().forEach(r => map.set(r.id, r));
+  getInspPending().forEach(e => map.set(e.id, { ...e.record, id: e.id, photoUrls: e.photos, pending: true }));
+  _inspRecords.forEach((r, id) => map.set(id, r));
+  return [...map.values()]
+    .filter(r => (!yearMonth || String(r.date || '').startsWith(yearMonth)) && (!abnormalOnly || r.overallStatus !== '正常'))
+    .map((r, i) => ({ r, i }))
+    .sort((a, b) => String(b.r.date || '').localeCompare(String(a.r.date || ''))
+      || String(b.r.submittedAt || '').localeCompare(String(a.r.submittedAt || '')) || b.i - a.i)
+    .map(x => x.r);
+}
+async function loadInspRecords(filter) {
+  if (!window.FS || typeof window.FS.fsGetInspRecords !== 'function') throw new Error('offline');
+  const arr = await withTimeout(window.FS.fsGetInspRecords(filter), 30000);
+  arr.forEach(r => _inspRecords.set(r.id, r));
+}
+// 設備カードに出す写真（点検記録が正。送信待ちの間は端末内の写真を出す）
+function inspCardPhotos(p) {
+  const rec = p.lastRecordId && _inspRecords.get(p.lastRecordId);
+  if (rec && rec.photoUrls && rec.photoUrls.length) return safePhotos(rec.photoUrls);
+  if (p.photoUrls && p.photoUrls.length) return safePhotos(p.photoUrls);
+  const wait = p.lastRecordId && getInspPending().find(e => e.id === p.lastRecordId);
+  return safePhotos(wait && wait.photos, p.photo ? [p.photo] : []);
+}
+// 異常が出ている設備の点検記録を読む（後から送られた・足された写真もカードに出すため）
+async function loadCardInspRecords() {
+  if (!window.FS || typeof window.FS.fsGetInspRecord !== 'function') return;
+  const ids = (D.inspections || []).filter(p => p.status === 'warn' && p.lastRecordId).map(p => p.lastRecordId);
+  if (!ids.length) return;
+  try {
+    const recs = await withTimeout(Promise.all(ids.map(id => window.FS.fsGetInspRecord(id))), 30000);
+    recs.filter(Boolean).forEach(r => _inspRecords.set(r.id, r));
+    renderDisplay();
+  } catch (e) { console.warn('[insp] 設備カードの写真を読めませんでした', e); }
+}
+
+// ── 過去の記録に写真を足す ──
+const _inspAddedUrls = new Map(); // 送れたのに記録へ付けられなかった写真（base64 → URL）。やり直しで二重に送らない
+async function addInspRecordPhotos(id, photos) {
+  while (_inspSending.has(id)) await _inspSending.get(id);
+  const rec = getInspHistory().find(r => r.id === id);
+  if (!rec || !photos.length) return false;
+  const now = rec.photoUrls || [];
+  if (now.length + photos.length > PHOTO_MAX) {
+    alert('写真は1件につき' + PHOTO_MAX + '枚までです（あと' + Math.max(0, PHOTO_MAX - now.length) + '枚）。');
+    return false;
+  }
+  if (rec.pending) { // まだ送っていない記録なら、送信待ちに足して一緒に送る
+    const entry = getInspPending().find(e => e.id === id);
+    entry.photos = entry.photos.concat(photos);
+    if (!putInspPending(entry)) { alert('写真をこの端末に保存できませんでした。'); return false; }
+    await flushInspPending();
+    return true;
+  }
+  const sending = photos.map(p => _inspAddedUrls.get(p) || p);
+  try {
+    const uploaded = await uploadPhotoList(sending, 'inspPhotos');
+    photos.forEach((p, i) => { if (!isDataUrl(sending[i])) _inspAddedUrls.set(p, sending[i]); });
+    if (!uploaded) throw new Error('upload');
+    let base = null;
+    if (rec.legacy) {
+      const { id: _id, legacy: _legacy, photoUrls: _urls, ...content } = JSON.parse(JSON.stringify(rec));
+      base = { ...content, yearMonth: String(rec.date || '').slice(0, 7) };
+    }
+    await withTimeout(window.FS.fsAddInspRecordPhotos(id, sending, base));
+  } catch (e) {
+    console.warn('[insp] 写真を追加できませんでした', e);
+    alert('写真を追加できませんでした。通信を確認して、もう一度お試しください。');
+    return false;
+  }
+  photos.forEach(p => _inspAddedUrls.delete(p));
+  const { legacy: _wasLegacy, ...saved } = rec;
+  _inspRecords.set(id, { ...saved, photoUrls: [...new Set(now.concat(sending))] });
+  renderDisplay();
+  return true;
+}
+async function handleInspRecordPhotos(files) {
+  const id = inspRecordId;
+  const photos = [];
+  const btn = document.getElementById('ir-add');
+  if (btn) { btn.disabled = true; btn.textContent = '写真を送信中…'; }
+  await addPhotoFiles(photos, files, () => {});
+  if (await addInspRecordPhotos(id, photos)) showToast('✓ 写真を追加しました');
+  renderInspHistoryIfShown();
+  if (inspRecordId === id) renderInspRecord();
+}
+
+// ── 点検記録の詳細 ──
+let inspRecordId = '';
+function openInspRecord(id) {
+  inspRecordId = id;
+  if (renderInspRecord()) openSheet('insp-record-modal');
+}
+function closeInspRecord() {
+  closeSheet('insp-record-modal');
+  inspRecordId = '';
+}
+function fmtDateLong(v) {
+  const d = new Date(String(v || '') + 'T00:00:00');
+  return isNaN(d) ? String(v || '') : d.getFullYear() + '年' + (d.getMonth() + 1) + '月' + d.getDate() + '日（' + '日月火水木金土'[d.getDay()] + '）';
+}
+function inspRecordWho(r) { return (r.reporter || '点検者の記入なし') + (r.dept ? '（' + r.dept + '）' : ''); }
+function inspRecordChip(r) { return r.overallStatus === '正常' ? chip('ok', '正常') : chip('danger', '異常あり'); }
+function renderInspRecord() {
+  const r = getInspHistory().find(x => x.id === inspRecordId);
+  if (!r) return false;
+  const abn = r.overallStatus !== '正常';
+  const photos = safePhotos(r.photoUrls);
+  document.getElementById('insp-record-modal-title').textContent = (r.equipName || '設備') + 'の点検記録';
+  const items = (r.items || []).map(it => '<div class="ir-item"><span>' + planEsc(it.label) + '</span>' +
+    (it.result === '異常' ? chip('danger', '異常') : it.result === '正常' ? chip('ok', '正常') : chip('neutral', '記入なし')) + '</div>').join('');
+  document.getElementById('insp-record-modal-body').innerHTML =
+    '<div class="ir-head"><div><strong>' + planEsc(fmtDateLong(r.date)) + '</strong><span>' + planEsc(r.inspType) + '・' + planEsc(inspRecordWho(r)) + '</span></div>' + inspRecordChip(r) + '</div>' +
+    (r.pending ? '<div class="ir-pending">送信待ち：この端末にだけ保存されています。通信が戻ると自動で送ります。</div>' : '') +
+    (r.comment ? '<div class="ir-comment"><strong>異常の状況</strong><span>' + planEsc(r.comment) + '</span></div>' : '') +
+    (abn || photos.length ? '<h3 class="sheet-section-title">写真' + (photos.length ? '（' + photos.length + '枚）' : '') + '</h3>' +
+      (photos.length ? photoGridHtml(photos, (r.equipName || '') + 'の写真')
+        : '<div class="ir-nophoto">この記録に写真は保存されていません。撮影した端末に元の写真があれば、ここから追加できます（' + PHOTO_MAX + '枚まで）。</div>') +
+      (photos.length < PHOTO_MAX ? '<button type="button" class="sheet-btn ir-add" id="ir-add" onclick="document.getElementById(\'ir-file\').click()">写真を追加</button>' +
+        '<input type="file" id="ir-file" accept="image/*" multiple style="display:none" onchange="handleInspRecordPhotos(this.files);this.value=\'\'">' : '') : '') +
+    '<h3 class="sheet-section-title">点検項目</h3>' +
+    (items ? '<div class="ir-items">' + items + '</div>' : '<div class="ir-nophoto">項目ごとの記録はありません。</div>');
+  return true;
+}
+
+// ── 点検履歴ページ ──
+const inspHist = { ym: localDateStr().slice(0, 7), equip: '', type: '', abnormalOnly: false, loading: false, error: false, seq: 0 };
+// 点検履歴を開く（equipName を渡すと、その設備で絞り込む）
+function openInspHistory(equipName) {
+  Object.assign(inspHist, { ym: localDateStr().slice(0, 7), equip: equipName || '', type: '', abnormalOnly: false });
+  navigate(pageHash('slide-insp-history'));
+}
+function moveInspHistoryMonth(step) {
+  const [y, m] = inspHist.ym.split('-').map(Number);
+  const d = new Date(y, m - 1 + step, 1);
+  const ym = d.getFullYear() + '-' + pad2(d.getMonth() + 1);
+  if (step > 0 && ym > localDateStr().slice(0, 7)) return;
+  inspHist.ym = ym;
+  refreshInspHistory();
+}
+function setInspHistoryFilter(key, value) {
+  inspHist[key] = value;
+  if (key === 'abnormalOnly') refreshInspHistory(); // 対象の期間が変わるので読み直す
+  else renderInspHistory();
+}
+function _inspHistQuery() { return inspHist.abnormalOnly ? { abnormalOnly: true } : { yearMonth: inspHist.ym }; }
+async function refreshInspHistory() {
+  const seq = ++inspHist.seq; // あとから届いた古い結果を捨てるための番号
+  inspHist.loading = true;
+  inspHist.error = false;
+  renderInspHistory();
+  let failed = false;
+  // 起動直後は Firebase の準備を待つ（待たないと、つながるのに失敗と表示してしまう）
+  if (!window.FS) await new Promise(resolve => {
+    document.addEventListener('fs-ready', resolve, { once: true });
+    setTimeout(resolve, NM_UPDATE_TIMEOUT_MS);
+  });
+  if (seq !== inspHist.seq) return;
+  try { await loadInspRecords(_inspHistQuery()); }
+  catch (e) { console.warn('[insp] 点検記録を読めませんでした', e); failed = true; }
+  if (seq !== inspHist.seq) return;
+  inspHist.loading = false;
+  inspHist.error = failed;
+  renderInspHistory();
+  if (!failed) await flushInspPending();
+}
+function renderInspHistoryIfShown() {
+  if (document.getElementById('slide-insp-history')?.classList.contains('active')) renderInspHistory();
+}
+function renderInspHistory() {
+  const $ = id => document.getElementById(id);
+  const { ym, equip, type, abnormalOnly, loading, error } = inspHist;
+  const all = getInspHistory(_inspHistQuery());
+  $('ih-month').textContent = Number(ym.slice(0, 4)) + '年' + Number(ym.slice(5)) + '月';
+  $('ih-months').classList.toggle('is-off', abnormalOnly);
+  $('ih-months').querySelectorAll('button').forEach(b => { b.disabled = abnormalOnly; });
+  if (ym >= localDateStr().slice(0, 7)) $('ih-next').disabled = true;
+  // 名前を変えた・無くなった設備の記録も選べるようにする
+  const names = [...new Set([...(D.inspections || []).map(p => p.name), ...all.map(r => r.equipName), equip].filter(Boolean))];
+  $('ih-equip').innerHTML = '<option value="">すべての設備</option>' + names.map(n => '<option value="' + planEsc(n) + '">' + planEsc(n) + '</option>').join('');
+  $('ih-equip').value = equip;
+  $('ih-type').value = type;
+  $('ih-abn').checked = abnormalOnly;
+  $('ih-error').hidden = !error;
+
+  const rows = all.filter(r => (!equip || r.equipName === equip) && (!type || r.inspType === type));
+  const abn = rows.filter(r => r.overallStatus !== '正常').length;
+  $('ih-count').textContent = loading ? '読み込み中…' : error && !rows.length ? '' : (abnormalOnly ? '全期間の異常 ' + rows.length + '件' : rows.length + '件（うち異常 ' + abn + '件）');
+  if (!rows.length) {
+    $('ih-list').innerHTML = loading || error ? '' : '<div class="ih-empty">この条件の点検記録はありません</div>';
+    return;
+  }
+  let day = '';
+  $('ih-list').innerHTML = '<div class="ih-cols" aria-hidden="true"><span>点検日</span><span>設備</span><span>種別・点検者</span><span>結果</span><span>コメント</span><span>写真</span><span></span></div>' +
+    rows.map(r => {
+      const head = r.date !== day ? '<h3 class="ih-day">' + planEsc(fmtDateLong(r.date)) + '</h3>' : '';
+      day = r.date;
+      const photos = safePhotos(r.photoUrls);
+      const isAbn = r.overallStatus !== '正常';
+      return head + '<button type="button" class="ih-row' + (isAbn ? ' is-abn' : '') + '" data-id="' + planEsc(r.id) + '" onclick="openInspRecord(this.dataset.id)">' +
+        '<span class="ih-date">' + planEsc((abnormalOnly ? String(r.date || '').slice(0, 4) + '年' : '') + fmtMonthDay(r.date)) + '</span>' +
+        '<strong class="ih-name">' + planEsc(r.equipName) + '</strong>' +
+        '<span class="ih-meta">' + planEsc(r.inspType) + '・' + planEsc(inspRecordWho(r)) + '</span>' +
+        '<span class="ih-state">' + inspRecordChip(r) + (r.pending ? chip('warn', '送信待ち') : '') + '</span>' +
+        '<span class="ih-comment">' + planEsc(r.comment) + '</span>' +
+        '<span class="ih-photos">' + (photos.length ? photos.map(u => '<img src="' + planEsc(u) + '" alt="" loading="lazy">').join('') : isAbn ? '写真なし' : '') + '</span>' +
+        '<span class="ih-go" aria-hidden="true">›</span></button>';
+    }).join('');
+}
+window.addEventListener('online', () => flushInspPending());
+document.addEventListener('display-rendered', renderInspHistoryIfShown);
+
 // ===================== DAILY INSPECTION LIST =====================
 // 今日の始業前点検の実施状況（対象：dailyCheckpoints がある設備）
 function computeDailyStatus(inspections, today = localDateStr()) {
   const items = (inspections || []).filter(p => (p.dailyCheckpoints||[]).length > 0).map(p => {
     const inspectedToday = p.lastInspectedDate === today
       && (p.lastInspType === 'daily' || p.lastInspType === '' || !p.lastInspType);
-    const isAbn = !!(inspectedToday && p.lastDailyCpState && p.lastDailyCpState.some(s => s === 'ng'));
+    const isAbn = !!(inspectedToday && [...(p.lastDailyCpState||[]), ...(p.s3State||[])].some(s => s === 'ng'));
     return { p, inspectedToday, isAbn };
   });
   const done = items.filter(x => x.inspectedToday).length;
@@ -10221,6 +10845,11 @@ function inspActionBtn(type, idx) {
   const fn = Number.isInteger(idx) && idx >= 0 ? 'openInspFor(' + idx + ',\'' + type + '\')' : 'openInspSelect(\'' + type + '\')';
   return '<button type="button" class="ic-action app-only" onclick="' + fn + '">点検する</button>';
 }
+// その設備の点検履歴を開くボタン
+function inspHistBtn(p, idx) {
+  return '<button type="button" class="ic-hist app-only" aria-label="' + planEsc(p.name) + 'の点検履歴" onclick="openInspHistory(D.inspections[' + idx + '].name)">' +
+    '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>履歴</button>';
+}
 // 設備名：通常表示はカード全体を押せるボタン、掲示モードはテキスト
 function inspNameOpen(p, idx, type) {
   const name = planEsc(p.name);
@@ -10257,7 +10886,7 @@ function renderDailyList() {
       <div class="daily-item-main"><div class="daily-item-name">${p.icon} ${inspNameOpen(p, idx, 'daily')}</div>${who}${last ? `<div class="daily-item-meta app-only">${planEsc(last)}</div>` : ''}</div>
       ${badge}
       <span class="daily-item-chip app-only">${chip(tone, label)}</span>
-      ${!inspectedToday ? inspActionBtn('daily', idx) : ''}
+      <div class="ic-btns app-only">${!inspectedToday ? inspActionBtn('daily', idx) : ''}${inspHistBtn(p, idx)}</div>
     </div>`;
   }).join('');
   const rate = st.rate;
@@ -10395,35 +11024,30 @@ function downloadCSV(filename, rows) {
   a.click();
 }
 
+// 設備点検記録（全期間）。type==='insp' → 始業前＋月次／'insp_monthly' → 月次だけ
+async function exportInspCSV(type) {
+  try { await loadInspRecords({}); }
+  catch (e) {
+    console.warn('[insp] CSV 用の取得に失敗しました', e);
+    alert('クラウドの点検記録を読み込めなかったため、書き出しを中止しました。通信を確認して、もう一度お試しください。');
+    return;
+  }
+  const rows = [['日付','設備名','点検者','部署','点検種別','点検内容','点検結果','総合判定','コメント','写真URL']];
+  getInspHistory().reverse().filter(h => type !== 'insp_monthly' || h.inspType === '月次点検').forEach(h => {
+    const items = (h.items && h.items.length) ? h.items : [{ label:'', result:'' }];
+    items.forEach((it, i) => rows.push([
+      h.date, h.equipName, h.reporter||'', h.dept||'', h.inspType, it.label, it.result,
+      i === 0 ? h.overallStatus : '', i === 0 ? (h.comment||'') : '',
+      i === 0 ? (h.photoUrls||[]).filter(u => isSafeUrl(u)).join('\n') : ''
+    ]));
+  });
+  downloadCSV((type === 'insp_monthly' ? '月次点検記録_' : '設備点検記録_') + localDateStr() + '.csv', rows);
+}
+
 function exportCSV(type) {
   const today = localDateStr();
   if (type === 'insp' || type === 'insp_monthly') {
-    // 設備点検記録（履歴：日付・点検者・点検内容・点検結果）
-    // type==='insp' → 始業前点検＋月次点検すべて／ type==='insp_monthly' → 月次点検のみ
-    const rows = [
-      ['日付','設備名','点検者','部署','点検種別','点検内容','点検結果','総合判定','コメント'],
-    ];
-    const hist = (D.inspectionHistory||[]).filter(h =>
-      type === 'insp_monthly' ? h.inspType === '月次点検' : true
-    );
-    hist.forEach(h => {
-      if (h.items && h.items.length > 0) {
-        h.items.forEach((it, i) => {
-          rows.push([
-            h.date, h.equipName, h.reporter||'', h.dept||'', h.inspType,
-            it.label, it.result,
-            i === 0 ? h.overallStatus : '',
-            i === 0 ? (h.comment||'') : ''
-          ]);
-        });
-      } else {
-        rows.push([h.date, h.equipName, h.reporter||'', h.dept||'', h.inspType, '', '', h.overallStatus, h.comment||'']);
-      }
-    });
-    const fname = type === 'insp_monthly' ? `月次点検記録_${today}.csv` : `設備点検記録_${today}.csv`;
-    downloadCSV(fname, rows);
-
-
+    return exportInspCSV(type);
   } else if (type === 'ra') {
     // リスクアセスメント記録
     const stepLabels = ['','①危険源特定','②リスク見積','③リスク評価','④対策検討','⑤対策実施・確認'];
@@ -10566,13 +11190,14 @@ let improvementTarget = null; // { repIdx, itemIdx }
 let improvementPhotos = [];
 
 function openImprovementModal(repIdx, itemIdx) {
+  closePatrolRecord();
   const rep  = (D.patrolReports||[])[repIdx];
   const item = (rep?.items||[])[itemIdx];
   if (!item) return;
 
   improvementTarget = { repIdx, itemIdx };
-  improvementPhotos = [];
-  document.getElementById('improvement-photo-preview').innerHTML = '';
+  improvementPhotos = safePhotos(item.improvementPhotoUrls, item.improvementPhotos).slice();
+  renderImprovementPhotos();
   document.getElementById('improvement-content').value = item.improvementContent || '';
   document.getElementById('improvement-date').value = localDateStr();
 
@@ -10583,19 +11208,7 @@ function openImprovementModal(repIdx, itemIdx) {
 
   // 指摘内容ラベル
   document.getElementById('improvement-issue-label').innerHTML =
-    `<strong>指摘内容：</strong>${item.item}${item.comment ? '　(' + item.comment + ')' : ''}`;
-
-  // 既存改善写真があればプレビュー
-  if (item.improvementPhotos?.length) {
-    const prev = document.getElementById('improvement-photo-preview');
-    item.improvementPhotos.forEach(p => {
-      const img = document.createElement('img');
-      img.src = p;
-      img.style.cssText = 'height:70px;border-radius:6px;object-fit:cover;border:2px solid #128A3E;';
-      prev.appendChild(img);
-    });
-    improvementPhotos = [...item.improvementPhotos];
-  }
+    `<strong>指摘内容：</strong>${planEsc(item.item)}${item.comment ? '　(' + planEsc(item.comment) + ')' : ''}`;
 
   openSheet('improvement-modal');
 }
@@ -10613,37 +11226,40 @@ function triggerImprovementGallery() {
   document.getElementById('improvement-photo-gallery').click();
 }
 function handleImprovementPhoto(event) {
-  Array.from(event.target.files).forEach(file => {
-    const reader = new FileReader();
-    reader.onload = e => {
-      improvementPhotos.push(e.target.result);
-      const prev = document.getElementById('improvement-photo-preview');
-      const img = document.createElement('img');
-      img.src = e.target.result;
-      img.style.cssText = 'height:70px;border-radius:6px;object-fit:cover;';
-      prev.appendChild(img);
-    };
-    reader.readAsDataURL(file);
-  });
+  const done = addPhotoFiles(improvementPhotos, event.target.files, renderImprovementPhotos);
   event.target.value = '';
+  return done;
+}
+function removeImprovementPhoto(i) { improvementPhotos.splice(i, 1); renderImprovementPhotos(); }
+function renderImprovementPhotos() {
+  document.getElementById('improvement-photo-preview').innerHTML = photoPreviewHtml(improvementPhotos, 'removeImprovementPhoto');
 }
 
-function saveImprovement() {
-  if (!improvementTarget) return;
-  const { repIdx, itemIdx } = improvementTarget;
-  const rep  = D.patrolReports[repIdx];
-  const item = rep.items[itemIdx];
+async function saveImprovement() {
+  if (!improvementTarget || photosLoading()) return;
+  const target = improvementTarget;
+  const { repIdx, itemIdx } = target;
+  const repId = D.patrolReports[repIdx]?.id;
+  const patch = {
+    resolved: true,
+    improvementContent:  document.getElementById('improvement-content').value.trim(),
+    improvementReporter: document.getElementById('improvement-reporter').value,
+    improvementDate:     document.getElementById('improvement-date').value,
+  };
+  const photos = improvementPhotos.slice();
+  if (photos.some(isDataUrl) && !(await sendSheetPhotos('improvement-modal', photos))) return;
+  if (improvementTarget !== target) return; // 送信中に取り消した
 
-  item.resolved            = true;
-  item.improvementContent  = document.getElementById('improvement-content').value.trim();
-  item.improvementReporter = document.getElementById('improvement-reporter').value;
-  item.improvementDate     = document.getElementById('improvement-date').value;
-  item.improvementPhotos   = [...improvementPhotos];
+  // 送信中に一覧が入れ替わっていても、同じ巡視に付ける
+  const rep = (repId && D.patrolReports.find(r => r.id === repId)) || (!repId && D.patrolReports[repIdx]);
+  const item = rep && rep.items && rep.items[itemIdx];
+  if (!item) { alert('対象の巡視記録が見つかりません。画面を更新して、もう一度お試しください。'); return; }
+  Object.assign(item, patch, { improvementPhotoUrls: photos, improvementPhotos: [] });
 
   persist();
   renderPatrolSlide();
   closeImprovementModal();
-  showToast && showToast();
+  showToast();
 }
 
 // ===================== 安全巡視 =====================
@@ -10665,7 +11281,7 @@ const DEFAULT_PATROL_ITEMS = [
 
 function openPatrolModal() {
   patrolPhotosB64 = [];
-  document.getElementById('patrol-photo-preview').innerHTML = '';
+  renderPatrolPhotos();
   document.getElementById('patrol-date').value = localDateStr();
   document.getElementById('patrol-area').value = '';
   document.getElementById('patrol-overall').value = '';
@@ -10724,22 +11340,17 @@ function triggerPatrolGallery() {
   document.getElementById('patrol-photo-gallery').click();
 }
 function handlePatrolPhotos(event) {
-  Array.from(event.target.files).forEach(file => {
-    const reader = new FileReader();
-    reader.onload = e => {
-      patrolPhotosB64.push(e.target.result);
-      const prev = document.getElementById('patrol-photo-preview');
-      const img = document.createElement('img');
-      img.src = e.target.result;
-      img.style.cssText = 'width:80px;height:80px;object-fit:cover;border-radius:6px;';
-      prev.appendChild(img);
-    };
-    reader.readAsDataURL(file);
-  });
+  const done = addPhotoFiles(patrolPhotosB64, event.target.files, renderPatrolPhotos);
   event.target.value = '';
+  return done;
+}
+function removePatrolPhoto(i) { patrolPhotosB64.splice(i, 1); renderPatrolPhotos(); }
+function renderPatrolPhotos() {
+  document.getElementById('patrol-photo-preview').innerHTML = photoPreviewHtml(patrolPhotosB64, 'removePatrolPhoto');
 }
 
-function savePatrol() {
+async function savePatrol() {
+  if (photosLoading()) return;
   const items = [];
   const cpItems = D.patrolCheckItems || DEFAULT_PATROL_ITEMS;
   cpItems.forEach((ci, idx) => {
@@ -10764,8 +11375,16 @@ function savePatrol() {
     area: document.getElementById('patrol-area').value,
     overall: document.getElementById('patrol-overall').value,
     items,
-    photos: patrolPhotosB64.slice(-4),
+    photos: [],
+    photoUrls: [],
   };
+  const photos = patrolPhotosB64;
+  if (photos.length) {
+    const sending = photos.slice();
+    if (!(await sendSheetPhotos('patrol-modal', sending))) return;
+    if (patrolPhotosB64 !== photos || !isSheetOpen('patrol-modal')) return; // 送信中に取り消した
+    rep.photoUrls = sending;
+  }
   if (!D.patrolReports) D.patrolReports = [];
   D.patrolReports.push(rep);
   persist();
@@ -10774,6 +11393,64 @@ function savePatrol() {
   patrolPhotosB64 = [];
   showToast('✓ 安全巡視記録を保存しました');
 }
+
+// 巡視1件の内容（最新の巡視と、過去の巡視の詳細で共用）
+function patrolReportHtml(rep, repIdx) {
+  const cats = {};
+  (rep.items||[]).forEach((it, idx) => {
+    if (!cats[it.category]) cats[it.category] = [];
+    cats[it.category].push({...it, _idx: idx});
+  });
+  return `
+    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;">
+      <div style="font-size:15px;font-weight:700;color:var(--c-info);">📅 ${planEsc(rep.date)} 実施</div>
+      <div class="patrol-sub">${planEsc(rep.reporter||'')} ${rep.area?'/ '+planEsc(rep.area):''}</div>
+    </div>
+    ${Object.entries(cats).map(([cat, its]) => `
+      <div class="plt-section-title">${cat}</div>
+      ${its.map(it => {
+        const isNg = it.result === 'ng';
+        const isDone = it.resolved;
+        let extra = '';
+        if (isNg) {
+          if (isDone) {
+            // 改善済み：改善内容・写真を表示
+            extra = `
+              <div style="margin-top:6px;padding:8px 10px;background:var(--c-ok-bg);border-radius:6px;border:1px solid var(--c-ok-line);">
+                <div class="patrol-done-title">✅ 改善済 ${it.improvementDate?'('+planEsc(it.improvementDate)+')':''} ${it.improvementReporter?'/ '+planEsc(it.improvementReporter):''}</div>
+                ${it.improvementContent?`<div style="font-size:12px;color:rgba(0,0,0,.68);">${planEsc(it.improvementContent)}</div>`:''}
+                ${photoGridHtml(safePhotos(it.improvementPhotoUrls, it.improvementPhotos), '改善後の写真')}
+              </div>`;
+          } else {
+            // 未改善：改善報告ボタン
+            extra = `
+              <button type="button" class="plt-improve-btn" onclick="openImprovementModal(${repIdx},${it._idx})">📸 改善報告を入力</button>`;
+          }
+        }
+        return `
+          <div class="plt-chk-item">
+            <div class="plt-chk-badge ${it.result}">${it.result==='ok'?'✓':it.result==='ng'?'✗':'—'}</div>
+            <div style="flex:1;">
+              <div>${planEsc(it.item)}${it.comment?`<span class="patrol-sub" style="margin-left:6px;">(${planEsc(it.comment)})</span>`:''}</div>
+              ${extra}
+            </div>
+          </div>`;
+      }).join('')}
+    `).join('')}
+    ${rep.overall ? `<div class="patrol-sub" style="margin-top:10px;padding-top:8px;border-top:1px solid rgba(0,0,0,.055);">📝 ${planEsc(rep.overall)}</div>` : ''}
+    ${photoGridHtml(safePhotos(rep.photoUrls, rep.photos), '巡視の写真')}`;
+}
+// 過去の巡視の詳細
+function openPatrolRecord(idx) {
+  const rep = (D.patrolReports || [])[idx];
+  if (!rep) return;
+  document.getElementById('patrol-record-modal-body').innerHTML = patrolReportHtml(rep, idx);
+  openSheet('patrol-record-modal');
+}
+function closePatrolRecord() { closeSheet('patrol-record-modal'); }
+const PATROL_HIST_STEP = 8;
+let patrolHistLimit = PATROL_HIST_STEP;
+function showMorePatrol() { patrolHistLimit += PATROL_HIST_STEP; renderPatrolSlide(); }
 
 function renderPatrolSlide() {
   const reps = D.patrolReports || [];
@@ -10793,72 +11470,29 @@ function renderPatrolSlide() {
   const latest = reps.length ? reps[reps.length - 1] : null;
   const lb = document.getElementById('patrol-latest-content');
   if (latest) {
-    const cats = {};
-    (latest.items||[]).forEach((it, idx) => {
-      if (!cats[it.category]) cats[it.category] = [];
-      cats[it.category].push({...it, _idx: idx});
-    });
-    const latestRepIdx = reps.length - 1;
-    lb.innerHTML = `
-      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;">
-        <div style="font-size:15px;font-weight:700;color:var(--c-info);">📅 ${planEsc(latest.date)} 実施</div>
-        <div class="patrol-sub">${planEsc(latest.reporter||'')} ${latest.area?'/ '+planEsc(latest.area):''}</div>
-      </div>
-      ${Object.entries(cats).map(([cat, its]) => `
-        <div class="plt-section-title">${cat}</div>
-        ${its.map(it => {
-          const isNg = it.result === 'ng';
-          const isDone = it.resolved;
-          let extra = '';
-          if (isNg) {
-            if (isDone) {
-              // 改善済み：改善内容・写真を表示
-              extra = `
-                <div style="margin-top:6px;padding:8px 10px;background:var(--c-ok-bg);border-radius:6px;border:1px solid var(--c-ok-line);">
-                  <div class="patrol-done-title">✅ 改善済 ${it.improvementDate?'('+planEsc(it.improvementDate)+')':''} ${it.improvementReporter?'/ '+planEsc(it.improvementReporter):''}</div>
-                  ${it.improvementContent?`<div style="font-size:12px;color:rgba(0,0,0,.68);">${planEsc(it.improvementContent)}</div>`:''}
-                  ${it.improvementPhotos?.length?`<div style="display:flex;gap:4px;flex-wrap:wrap;margin-top:5px;">${it.improvementPhotos.map(p=>`<img src="${p}" style="height:55px;border-radius:4px;object-fit:cover;border:1px solid rgba(48,209,88,.3);">`).join('')}</div>`:''}
-                </div>`;
-            } else {
-              // 未改善：改善報告ボタン
-              extra = `
-                <button type="button" class="plt-improve-btn" onclick="openImprovementModal(${latestRepIdx},${it._idx})">📸 改善報告を入力</button>`;
-            }
-          }
-          return `
-            <div class="plt-chk-item">
-              <div class="plt-chk-badge ${it.result}">${it.result==='ok'?'✓':it.result==='ng'?'✗':'—'}</div>
-              <div style="flex:1;">
-                <div>${planEsc(it.item)}${it.comment?`<span class="patrol-sub" style="margin-left:6px;">(${planEsc(it.comment)})</span>`:''}</div>
-                ${extra}
-              </div>
-            </div>`;
-        }).join('')}
-      `).join('')}
-      ${latest.overall ? `<div class="patrol-sub" style="margin-top:10px;padding-top:8px;border-top:1px solid rgba(0,0,0,.055);">📝 ${planEsc(latest.overall)}</div>` : ''}
-      ${latest.photos&&latest.photos.length ? `<div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:8px;">${latest.photos.map(p=>`<img src="${p}" style="height:60px;border-radius:5px;object-fit:cover;">`).join('')}</div>` : ''}`;
+    lb.innerHTML = patrolReportHtml(latest, reps.length - 1);
   } else {
     lb.innerHTML = '<div style="color:var(--sub);font-size:13px;">巡視記録がありません</div>';
   }
 
   // History
-  const hist = [...reps].reverse().slice(0, 8);
+  const hist = reps.map((r, idx) => ({ r, idx })).reverse().slice(0, patrolHistLimit);
   const hl = document.getElementById('patrol-hist-list');
-  hl.innerHTML = hist.length ? hist.map(r => {
+  hl.innerHTML = hist.length ? hist.map(({ r, idx }) => {
     const ngItems     = (r.items||[]).filter(it => it.result === 'ng');
     const resolvedCnt = ngItems.filter(it => it.resolved).length;
-    return `<div class="patrol-hist-item">
-      <div class="patrol-hist-date">📅 ${r.date}</div>
-      <div class="patrol-hist-meta">${planEsc(r.reporter||'')} ${r.area?'/ '+planEsc(r.area):''}</div>
-      <div style="margin-top:4px;">
+    return `<button type="button" class="patrol-hist-item" onclick="openPatrolRecord(${idx})">
+      <span class="patrol-hist-date">📅 ${planEsc(r.date)}</span>
+      <span class="patrol-hist-meta">${planEsc(r.reporter||'')} ${r.area?'/ '+planEsc(r.area):''}</span>
+      <span style="margin-top:4px;">
         ${ngItems.length ? ngItems.map(it => `
           <span class="patrol-issue-tag${it.resolved?' ok':''}" title="${it.resolved?'改善済':'未改善'}">
             ${it.resolved?'✅ ':'⚠ '}${planEsc(it.item.length>10?it.item.slice(0,10)+'…':it.item)}
           </span>`).join('') : '<span class="patrol-issue-tag ok">異常なし</span>'}
-        ${ngItems.length?`<div class="patrol-sub" style="margin-top:3px;">改善 ${resolvedCnt}/${ngItems.length}件</div>`:''}
-      </div>
-    </div>`;
-  }).join('') : '<div style="color:var(--sub);font-size:13px;">記録なし</div>';
+        ${ngItems.length?`<span class="patrol-sub" style="margin-top:3px;">改善 ${resolvedCnt}/${ngItems.length}件</span>`:''}
+      </span>
+    </button>`;
+  }).join('') + (reps.length > hist.length ? '<button type="button" class="patrol-more" onclick="showMorePatrol()">もっと見る</button>' : '') : '<div style="color:var(--sub);font-size:13px;">記録なし</div>';
 }
 
 
@@ -10879,7 +11513,7 @@ if (window.FS_READY) {
 // アプリシェル：ヘッダー・下部タブ・サイドバー・ハブ画面・ルーター・更新ボタン
 // （v178〜。画面仕様: docs/ui-spec.md）
 // =====================================================================
-const APP_VERSION = 'v179';
+const APP_VERSION = 'v180';
 const SIDEBAR_KEY = 'sm_sidebar';
 const HUB_NAMES = ['home', 'report', 'records', 'board', 'menu'];
 
@@ -10971,6 +11605,7 @@ const ICON_PATHS = {
   lock:'<rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/>',
   download:'<path d="M12 3v12"/><path d="M7 10l5 5 5-5"/><path d="M4 19h16"/>',
   gear:'<circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M4.9 19.1L7 17M17 7l2.1-2.1"/>',
+  clock:'<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
   info:'<circle cx="12" cy="12" r="9"/><path d="M12 11v5"/><path d="M12 8v.5"/>',
 };
 function icon(name, size = 24, stroke = 2) {
@@ -11141,7 +11776,7 @@ function pagesOfGroup(group) {
   return Array.prototype.map.call(getSlides(), s => s.id).filter(id => (pageMeta(id) || {}).group === group);
 }
 function recordPages() {
-  const order = ['slide-insp','slide-daily','slide-monthly','slide-legal','slide-patrol','slide-training','slide-ra','slide-nm-analysis','slide-qual'];
+  const order = ['slide-insp','slide-daily','slide-monthly','slide-insp-history','slide-legal','slide-patrol','slide-training','slide-ra','slide-nm-analysis','slide-qual'];
   return order.filter(id => slideIndexOf(id) >= 0);
 }
 function renderHub(hub) {
