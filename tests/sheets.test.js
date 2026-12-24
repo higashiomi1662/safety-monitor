@@ -275,7 +275,7 @@ describe('設備点検シート', () => {
     const doc = openInspWith(win, ['ブレーキ'])
     doc.getElementById('daily-cpok-0').click()
     win.submitInsp()
-    const hist = win.eval('D').inspectionHistory.at(-1)
+    const hist = win.getInspHistory({}).at(0) // v180: 保存先が inspectionRecords に変わった
     expect(hist.inspType).toBe('始業前点検')
     expect(hist.items).toEqual([{ label: 'ブレーキ', result: '正常' }])
   })
